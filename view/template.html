@@ -50,17 +50,28 @@
       </div>
       <div class="card" :style="cardStyle(3)">
         <div class="between"><text class="caption">状态监控</text><text class="small">{{ cores.length ? '每 2 秒刷新' : '等待读数' }}</text></div>
-        <div class="between"><text class="kicker">CPU 频率</text><text class="small">GHz</text></div>
-        <div class="cores"><div v-for="c in cores" :key="c.id" class="core"><text class="small">C{{ c.id }}</text><text class="num">{{ c.ghz }}</text></div><text v-if="!cores.length" class="small">暂未读取到频率</text></div>
+        <div class="hardwareStats">
+          <div class="cpuStats">
+            <div v-for="(row,i) in coreRows" :key="i" class="corePair">
+              <div v-for="c in row" :key="c.id" class="coreTile"><text class="coreId">C{{c.id}}</text><text class="coreValue">{{c.ghz}}</text></div>
+            </div>
+            <text class="hardwareLabel">CPU 频率 · GHz</text>
+          </div>
+          <div class="gpuStats"><div class="gpuTile"><text class="coreId">GPU</text><text class="gpuValue">{{gpuMHz}}</text><text class="coreId">MHz</text></div><text class="hardwareLabel">GPU 频率</text></div>
+        </div>
         <div class="between"><text class="kicker">电池状态</text><text class="power">{{ battery.capacity }}%</text></div>
         <div class="meter"><div class="fill" :style="chargeStyle"></div></div>
         <div class="between"><div v-for="m in metrics" :key="m.k" class="stat"><text class="small">{{ m.t }}</text><text class="num">{{ battery[m.k] }}{{ m.u }}</text></div></div>
       </div>
       <div class="card about" :style="cardStyle(4)">
-        <div class="thanks" :style="aboutStyle('thanks')">
+        <scroller class="thanks" :style="aboutStyle('thanks')" scroll-direction="vertical" show-scrollbar="true">
+          <div class="thanksContent">
             <text class="thanksTitle">特别鸣谢</text>
-            <text class="thanksName">X6P 适配 - 56dz</text>
-        </div>
+            <text class="thanksName">56dz: 适配了X6P等一系列B类设备，并对P5等C类设备帧率调节路径实现有重要帮助</text>
+            <text class="thanksName">nval: PB浏览器项目证明了P5上能够实现APP内60帧，渲染路径对于本项目有启发性</text>
+            <text class="thanksName">小恒: OpenFalcon 项目证明了 P5上可以实现一定体系下的60帧，源码对于掌握P5的渲染流程有着重要帮助</text>
+          </div>
+        </scroller>
         <div class="aboutWrap">
             <div class="aboutRow">
                 <div class="aboutIcon" :style="aboutStyle('aboutIcon')">
@@ -88,15 +99,15 @@
     </div>
   </scroller>
   <div v-if="modal === 'scene'" class="sceneRoot" :style="pageStyle">
-    <div v-if="sceneShown" class="sceneSurface" :style="pageStyle">
-      <scroller class="sceneList" :style="{width:sceneW+'px',height:sh+'px'}" scroll-direction="vertical" show-scrollbar="false">
+    <div class="sceneSurface" :style="pageStyle">
+      <div class="sceneList" :style="{width:sceneW+'px',height:sh+'px'}">
         <div class="sceneColumn" :class="sceneSpring ? 'sceneStep' : ''" :style="{width:sceneW+'px',transform:'translateY('+sceneY+'px)'}">
           <div v-for="i in 28" :key="i" class="sceneCell" :style="{width:(sceneW-20)+'px'}">
             <div class="sceneAvatar"><text class="sceneNum">{{i}}</text></div>
             <div :style="{width:(sceneW-88)+'px'}"><text class="sceneTitle">词汇复习 · 今天的例句 {{i}}</text><text class="sceneBody">Watch the moving text. 观察滑动的文字和图片边缘，检查滚动时有无停顿。</text></div>
           </div>
         </div>
-      </scroller>
+      </div>
       <div class="sceneSide" :style="sceneCardStyle">
         <div v-for="n in 5" :key="n" class="sceneCard" :style="{height:sceneH+'px'}"><text class="sceneTitle">原厂界面</text></div>
       </div>

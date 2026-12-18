@@ -32,7 +32,7 @@ const aboutIconImg='data:image/png;base64,'''+icon+'''',save=async()=>true,smoot
     mounted(){
         this._jobs={};this.ready=true;this.appliedFps=this.savedFps=this.fps=60;this.togglePersist();this.logSizeText='4.7 MB';this.reflow(innerWidth,innerHeight)
         this.autoClass=detectModel('RK3562_Melon_V0');this.applyModel('auto')
-        this.cores=Array.from({length:4},(_,id)=>({id,ghz:'1.80'}));this.battery={capacity:84,temp:25,voltage:'4.36',current:-321}
+        this.gpuMHz='600';this.cores=Array.from({length:4},(_,id)=>({id,ghz:'1.80'}));this.battery={capacity:84,temp:25,voltage:'4.36',current:-321}
         addEventListener('resize',()=>this.reflow(innerWidth,innerHeight));for(let i=0;i<5;i++)this.later('step'+i,()=>this.shown=i+1,50+i*52)
         const rail=document.querySelector('.rail');rail.addEventListener('wheel',e=>{if(!this.isPortraitV)rail.scrollLeft+=e.deltaY})
     }

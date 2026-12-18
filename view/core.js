@@ -105,20 +105,22 @@ function readScreen(raw) {
     const valid = v => Number.isInteger(+v) && +v >= 200 && +v <= 8192
     return {w:valid(s.width)? +s.width :936, h:valid(s.height)? +s.height :280, direction:Number(s.direction)||0, fps:LEVELS.includes(+s.fps_max)? +s.fps_max :30}
 }
-const MONITOR = 'for i in 0 1 2 3 4 5 6 7; do f=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; if [ -r "$f" ]; then read v < "$f" && echo C$i=$v; fi; done; for k in capacity temp voltage_now current_now; do f=/sys/class/power_supply/battery/$k; if [ -r "$f" ]; then read v < "$f" && echo $k=$v; fi; done'
+const MONITOR = 'for i in 0 1 2 3 4 5 6 7; do f=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; if [ -r "$f" ]; then read v < "$f" && echo C$i=$v; fi; done; for k in capacity temp voltage_now current_now; do f=/sys/class/power_supply/battery/$k; if [ -r "$f" ]; then read v < "$f" && echo $k=$v; fi; done; g=; n=0; for f in /sys/class/devfreq/*gpu*/cur_freq; do if [ -r "$f" ]; then read v < "$f" || continue; g=$v; n=$((n+1)); fi; done; if [ "$n" = 1 ]; then echo GPU=$g; fi'
 function readings(raw) {
+    let gpu='–'
     const cores = [], b = {capacity:'–',temp:'–',voltage:'–',current:'–'}
     for (const line of raw.split('\n')) {
-        const m = /^(C[0-7]|capacity|temp|voltage_now|current_now)=(-?\d+)$/.exec(line.trim())
+        const m = /^(C[0-7]|GPU|capacity|temp|voltage_now|current_now)=(-?\d+)$/.exec(line.trim())
         if (!m) continue
         const k=m[1], n=Number(m[2])
         if (k[0]==='C' && n>0) cores.push({id:k[1],ghz:(n/1e6).toFixed(2)})
+        if (k==='GPU' && n>=1000000 && n<=5000000000) gpu=String(Math.round(n/1e6))
         if (k==='capacity' && n>=0 && n<=100) b.capacity=n
         if (k==='temp') b.temp=Math.round(n/10)
         if (k==='voltage_now') b.voltage=(n/1e6).toFixed(2)
         if (k==='current_now') b.current=Math.round(n/1000)
     }
-    return {cores,b}
+    return {cores,b,gpu}
 }
 function sizeText(kb) { return kb >= 1024 ? (kb/1024).toFixed(1)+' MB' : kb+' KB' }
 const LOG_FILES = 'for f in /userdata/applog/YD_PEN_APP.log.[0-9]*; do [ -f "$f" ] && [ ! -L "$f" ] || continue; case "${f##*/YD_PEN_APP.log.}" in *[!0-9]*) continue;; esac; '

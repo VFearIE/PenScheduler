@@ -12,7 +12,7 @@ export default {
             options:[LEVELS.slice(0,3),LEVELS.slice(3)], fps:30, fallback:30,
             pendingFps:0, selectedFps:0, pickRevision:0, appliedFps:0, savedFps:0, retired:'', hasHook:false,
             extreme:false,gpuMax:0,persistent:false, persistState:'读取中', persistNote:'点击开关更改启动设置',
-            cores:[], battery:readings('').b, metrics:[{k:'temp',t:'温度',u:'℃'},{k:'voltage',t:'电压',u:'V'},{k:'current',t:'电流',u:'mA'}],
+            gpuMHz:'–',cores:[], battery:readings('').b, metrics:[{k:'temp',t:'温度',u:'℃'},{k:'voltage',t:'电压',u:'V'},{k:'current',t:'电流',u:'mA'}],
             logSizeText:'–', busy:'', flash:'', modal:'', title:'', message:'', action:'',
             checkState:'unknown', checkBadge:'', t10:'–', t60:'–', ratio:'–', driveOn:false,driveFlip:false,stage:'8%',
             annTime:'',annText:'',annLoading:false,annIsNew:false,annError:'',autoChecked:false,
@@ -20,6 +20,12 @@ export default {
         }
     },
     computed:{
+        coreRows(){
+            const items=this.cores.length?this.cores:[0,1,2,3].map(id=>({id:String(id),ghz:'–'}))
+            const rows=[]
+            for(let i=0;i<items.length;i+=2)rows.push(items.slice(i,i+2))
+            return rows
+        },
         sceneW(){return this.sw>=650?Math.round(this.sw*0.75):this.sw},
         sceneH(){return Math.max(72,Math.min(240,this.sh-26))},
         sceneCardStyle(){return {height:px(this.sh-1),transform:'translateX('+this.sceneX+'px)'}},
@@ -53,6 +59,7 @@ export default {
         clearMotion(){
             if(this._jobs){clearTimeout(this._jobs.motion);clearTimeout(this._jobs.turn)}
             clearInterval(this._motionInterval);this._motionInterval=null
+            this._sceneRun=(this._sceneRun||0)+1
             this.sceneShown=false;this.sceneSpring=false;this.sceneX=0;this.sceneY=0
             this.motionShown=false;this.motionX=0;this.motionY=0
         },
@@ -81,8 +88,9 @@ export default {
         playScene(){
             if(this.modal!=='scene'||this.dead||!this.visible)return
             this.clearMotion()
-            const step=Math.floor(1000/this.fps)
-            const live=()=>this.visible&&!this.dead&&this.modal==='scene'
+            const step=Math.floor(1000/this.fps), run=this._sceneRun
+            const settle=Math.max(350,step*4)
+            const live=()=>this.visible&&!this.dead&&this.modal==='scene' && this._sceneRun===run
             this.later('motion',()=>{
                 if(!live())return
                 this.sceneShown=true
@@ -98,19 +106,19 @@ export default {
                             const start=Date.now()
                             this._motionInterval=setInterval(()=>{
                                 if(!live()){this.clearMotion();return}
-                                const dt=(Date.now()-start)%850
-                                this.sceneY=-Math.round(290*(1-Math.cos(dt/62)*Math.exp(-dt/240)))
+                                const dt=Math.min(2650,Date.now()-start)
+                                this.sceneY=-Math.round(290*Math.sin(dt/110)*Math.exp(-dt/460))
                             },step)
                             this.later('turn',()=>{
                                 if(live())this.closeMotion()
-                            },2650)
+                            },2650+Math.max(80,step*2))
                         },2750)
                     },2750)
-                },350)
-            },40)
+                },settle)
+            },Math.max(40,step*2))
         },
         switchMotion(){this.motionMode=(this.motionMode+1)%3;this.playMotion()},
-        closeMotion(){this._sampleSeq=(this._sampleSeq||0)+1;if(this._jobs)clearTimeout(this._jobs.motionSample);this.clearMotion();this.dismiss()},
+        closeMotion(){this._sampleSeq=(this._sampleSeq||0)+1;if(this._jobs)clearTimeout(this._jobs.motionSample);this.dismiss();this.clearMotion()},
         playMotion(){
             this.clearMotion()
             const live=()=>this.modal==='motion' && !this.dead && this.visible
@@ -133,8 +141,8 @@ export default {
         },
         aboutStyle(name){
             const stacked=this.isPortraitV || this.sw<480
-            if(name==='thanks')return stacked?{height:'72px',marginBottom:'10px'}:{width:'156px',marginRight:'10px'}
-            const w=this.sw-40-(stacked?0:166)
+            if(name==='thanks')return stacked?{height:'220px',width:'100%',marginBottom:'16px'}:{height:px(Math.max(168,this.sh-69)),width:'312px',marginRight:'16px'}
+            const w=stacked?Math.min(476,this.sw-40):430
             const scale=Math.min(1,w/295,(stacked?220:this.sh-74)/216)
             if(scale>=1) return {}
             const n=v=>px(v*scale)
@@ -148,8 +156,8 @@ export default {
         },
         cardStyle(i){
             const portrait=this.isPortraitV, base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
-            const w=portrait? Math.min(500,this.sw-16) : (i===4? Math.min(this.sw-16,base*2+166):base)
-            const h=portrait? (i===4?310:260) : Math.min(310,Math.max(195,this.sh-45))
+            const w=portrait? Math.min(500,this.sw-16) : (i===4?base*2+328:base)
+            const h=portrait? (i===4?620:260) : Math.min(310,Math.max(195,this.sh-45))
             const flexDirection=i===4 && !portrait && this.sw>=480?'row':'column'
             return {width:px(w),height:px(h),flexDirection,marginRight:portrait?'0px':'8px',marginBottom:portrait?'8px':'0px',opacity:this.shown>i?1:0.88,transform:this.shown>i?'translateY(0px)':'translateY(5px)'}
         },
@@ -248,8 +256,8 @@ export default {
             if(this.polling||!this.visible||this.dead) return
             this.polling=true
             try {
-                const {cores,b}=readings(await sh(MONITOR))
-                if(!this.dead && this.visible){this.cores=cores; this.battery=b}
+                const {cores,b,gpu}=readings(await sh(MONITOR))
+                if(!this.dead && this.visible){this.cores=cores; this.battery=b; this.gpuMHz=gpu}
             } finally {this.polling=false}
         },
         async readSettings(){
