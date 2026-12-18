@@ -121,6 +121,10 @@ async function gpuCeiling(dir){
 async function smoothPolicy(dir,f,cls,extreme){
     if(!dir||!SMOOTH_SOURCE)return false
     if(extreme===undefined)extreme=(await load(dir,'extreme_mode'))==='1'
+    if(extreme && cls!=='C'){
+        if(await sh('test -f '+dir+'/smooth.sh && echo OLD')==='OLD')return retireHelper(dir,'smooth')
+        return false
+    }
     if(!extreme && (cls!=='C'||f<=30)){
         if(await sh('test -f '+dir+'/smooth.sh && echo OLD')==='OLD')return retireHelper(dir,'smooth')
         return true

@@ -232,8 +232,13 @@ export default {
                     if(!disabled){this.info('机型未更改','请先关闭原机型的开机保持。');return}
                 }
                 if(changed && modelClass(this)==='C' && !this.extreme)await smoothPolicy(this.dir,0,'C',false)
+                const oldCls=modelClass(this)
                 const saved=await save(this.dir,'model_mode',mode)
                 this.applyModel(mode);this.dismiss()
+                if(this.extreme && modelClass(this)!=='C'){
+                    await save(this.dir,'extreme_mode','0');this.extreme=false;this.gpuMax=0
+                    await smoothPolicy(this.dir,0,oldCls,false)
+                }
                 if(!saved){this.info('机型仅本次有效','无法写入应用数据目录。');return}
                 if(changed && wasOn){this.info('机型已更改','原机型保持已关闭，请验证帧率后重新开启。');return}
                 if(this.persistent && this.savedFps)await this.recoverHold()
@@ -281,11 +286,13 @@ export default {
         },
         toggleExtreme(){
             if(!this.available())return
+            if(modelClass(this)!=='C'){this.info('极致模式不可用','该功能仅在C类设备上生效，在AB类设备上使用并无增益。');return}
             if(this.extreme)return this.run('extreme',()=>this.updateExtreme(false))
             this.askConfirm('extreme')
         },
         async updateExtreme(on){
             const cls=modelClass(this), dir=this.dir
+            if(on && cls!=='C'){this.info('极致模式不可用','该功能仅在C类设备上生效，在AB类设备上使用并无增益。');return false}
             if(on){
                 this.gpuMax=await gpuCeiling(dir)
                 if(!this.gpuMax){this.info('极致模式不可用','未找到可控的 GPU 频率和温度接口。');return false}
@@ -300,7 +307,9 @@ export default {
         },
         async readStartup(){
             const s=await startup(this.dir)
-            this.extreme=(await load(this.dir,'extreme_mode'))==='1'
+            const savedExtreme=(await load(this.dir,'extreme_mode'))==='1'
+            this.extreme=savedExtreme && modelClass(this)==='C'
+            if(savedExtreme && !this.extreme)await save(this.dir,'extreme_mode','0')
             if(this.extreme && !this.gpuMax)this.gpuMax=await gpuCeiling(this.dir)
             this.persistent=!!s && s.active
             this.hasHook=!!s && s.match==='1/1'

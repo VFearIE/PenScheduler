@@ -105,7 +105,7 @@ function readScreen(raw) {
     const valid = v => Number.isInteger(+v) && +v >= 200 && +v <= 8192
     return {w:valid(s.width)? +s.width :936, h:valid(s.height)? +s.height :280, direction:Number(s.direction)||0, fps:LEVELS.includes(+s.fps_max)? +s.fps_max :30}
 }
-const MONITOR = 'for i in 0 1 2 3 4 5 6 7; do f=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; if [ -r "$f" ]; then read v < "$f" && echo C$i=$v; fi; done; for k in capacity temp voltage_now current_now; do f=/sys/class/power_supply/battery/$k; if [ -r "$f" ]; then read v < "$f" && echo $k=$v; fi; done; g=; n=0; for f in /sys/class/devfreq/*gpu*/cur_freq; do if [ -r "$f" ]; then read v < "$f" || continue; g=$v; n=$((n+1)); fi; done; if [ "$n" = 1 ]; then echo GPU=$g; fi'
+const MONITOR = 'for i in 0 1 2 3 4 5 6 7; do f=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; if [ -r "$f" ]; then read v < "$f" && echo C$i=$v; fi; done; for k in capacity temp voltage_now current_now; do f=/sys/class/power_supply/battery/$k; if [ -r "$f" ]; then read v < "$f" && echo $k=$v; fi; done; g=; n=0; for f in /sys/class/devfreq/*gpu*/cur_freq; do if [ -r "$f" ]; then read v < "$f" || continue; g=$v; n=$((n+1)); fi; done; if [ "$n" = 1 ]; then echo GPU=$g; else for f in /sys/kernel/debug/clk/clk_gpu/clk_rate /sys/kernel/debug/clk/clk_gpu_pre/clk_rate; do if [ -r "$f" ]; then read v < "$f" || continue; case "$v" in ""|*[!0-9]*) continue;; esac; [ "$v" -gt 0 ] && { echo GPU=$v; break; }; fi; done; fi'
 function readings(raw) {
     let gpu='–'
     const cores = [], b = {capacity:'–',temp:'–',voltage:'–',current:'–'}
