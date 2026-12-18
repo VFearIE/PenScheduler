@@ -99,15 +99,15 @@
     </div>
   </scroller>
   <div v-if="modal === 'scene'" class="sceneRoot" :style="pageStyle">
-    <div class="sceneSurface" :style="pageStyle">
-      <div class="sceneList" :style="{width:sceneW+'px',height:sh+'px'}">
+    <div v-if="sceneShown" class="sceneSurface" :style="pageStyle">
+      <scroller class="sceneList" :style="{width:sceneW+'px',height:sh+'px'}" scroll-direction="vertical" show-scrollbar="false">
         <div class="sceneColumn" :class="sceneSpring ? 'sceneStep' : ''" :style="{width:sceneW+'px',transform:'translateY('+sceneY+'px)'}">
           <div v-for="i in 28" :key="i" class="sceneCell" :style="{width:(sceneW-20)+'px'}">
             <div class="sceneAvatar"><text class="sceneNum">{{i}}</text></div>
             <div :style="{width:(sceneW-88)+'px'}"><text class="sceneTitle">词汇复习 · 今天的例句 {{i}}</text><text class="sceneBody">Watch the moving text. 观察滑动的文字和图片边缘，检查滚动时有无停顿。</text></div>
           </div>
         </div>
-      </div>
+      </scroller>
       <div class="sceneSide" :style="sceneCardStyle">
         <div v-for="n in 5" :key="n" class="sceneCard" :style="{height:sceneH+'px'}"><text class="sceneTitle">原厂界面</text></div>
       </div>

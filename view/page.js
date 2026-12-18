@@ -59,7 +59,6 @@ export default {
         clearMotion(){
             if(this._jobs){clearTimeout(this._jobs.motion);clearTimeout(this._jobs.turn)}
             clearInterval(this._motionInterval);this._motionInterval=null
-            this._sceneRun=(this._sceneRun||0)+1
             this.sceneShown=false;this.sceneSpring=false;this.sceneX=0;this.sceneY=0
             this.motionShown=false;this.motionX=0;this.motionY=0
         },
@@ -88,9 +87,8 @@ export default {
         playScene(){
             if(this.modal!=='scene'||this.dead||!this.visible)return
             this.clearMotion()
-            const step=Math.floor(1000/this.fps), run=this._sceneRun
-            const settle=Math.max(350,step*4)
-            const live=()=>this.visible&&!this.dead&&this.modal==='scene' && this._sceneRun===run
+            const step=Math.floor(1000/this.fps)
+            const live=()=>this.visible&&!this.dead&&this.modal==='scene'
             this.later('motion',()=>{
                 if(!live())return
                 this.sceneShown=true
@@ -106,19 +104,19 @@ export default {
                             const start=Date.now()
                             this._motionInterval=setInterval(()=>{
                                 if(!live()){this.clearMotion();return}
-                                const dt=Math.min(2650,Date.now()-start)
-                                this.sceneY=-Math.round(290*Math.sin(dt/110)*Math.exp(-dt/460))
+                                const dt=(Date.now()-start)%850
+                                this.sceneY=-Math.round(290*(1-Math.cos(dt/62)*Math.exp(-dt/240)))
                             },step)
                             this.later('turn',()=>{
                                 if(live())this.closeMotion()
-                            },2650+Math.max(80,step*2))
+                            },2650)
                         },2750)
                     },2750)
-                },settle)
-            },Math.max(40,step*2))
+                },350)
+            },40)
         },
         switchMotion(){this.motionMode=(this.motionMode+1)%3;this.playMotion()},
-        closeMotion(){this._sampleSeq=(this._sampleSeq||0)+1;if(this._jobs)clearTimeout(this._jobs.motionSample);this.dismiss();this.clearMotion()},
+        closeMotion(){this._sampleSeq=(this._sampleSeq||0)+1;if(this._jobs)clearTimeout(this._jobs.motionSample);this.clearMotion();this.dismiss()},
         playMotion(){
             this.clearMotion()
             const live=()=>this.modal==='motion' && !this.dead && this.visible
