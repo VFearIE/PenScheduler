@@ -87,13 +87,24 @@
             this.message='正在自动测试 10 档和 60 档，请保持屏幕静止。'
             const before=this.fps
             const probe=await this.measure(false,deadline)
-            if(info.diagnostics){info.diagnostics.total_ms=Date.now()-started;info.diagnostics.model_hint=retiredBoard(info.hardware.board)||(info.hardware.board==='RK3562_Melon_V0'?'X6P':'')}
+            if(info.diagnostics){
+                const board=String((info.hardware||{}).board||'')
+                info.diagnostics.total_ms=Date.now()-started
+                info.diagnostics.model_hint=/Almond/i.test(board)?'P5':/Cherry/i.test(board)?'X3S':/Melon/i.test(board)?'X6P':/Olive/i.test(board)?'P6':''
+                info.diagnostics.model_mode=this.modelMode
+                info.diagnostics.auto_class=this.autoClass
+            }
             info.fps.probe=probe
             info.fps.before_probe=before
             info.fps.restore_accepted=probe.accepted10===undefined && !probe.attempted?null:!this.restoreError
             if(info.engine){
                 info.engine.setrender_ok=probe.accepted10===undefined?null:probe.accepted10===true && probe.accepted60===true
                 info.engine.setrender_resp=probe.accepted10===undefined?'not tested':'10='+String(probe.accepted10)+',60='+String(probe.accepted60)
+                info.engine.render_route=nativeClass(modelClass(this))?'fpsctl':'dbg'
+                if(nativeClass(modelClass(this))){
+                    info.engine.fpsctl_ok=info.engine.setrender_ok
+                    info.engine.setrender_ok=null;info.engine.setrender_resp='not tested'
+                }
             }
             if(this.session!==epoch){this.dismiss();return}
             this.suppText='';this.imeHint=''

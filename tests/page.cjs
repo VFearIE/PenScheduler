@@ -19,8 +19,8 @@ async function execute(cmd){
   if(cmd.startsWith('cat /etc/'))return '{"screen":{"width":936,"height":280,"direction":270}}'
   if(cmd.startsWith('head -1 /sys/'))return '280x936'
   if(cmd.startsWith('for i in 0'))return 'C0=1008000\nC2=1400000\ncapacity=85\ncurrent_now=-305000'
-  if(cmd.includes('setsid /bin/sh'))return denied?'':'STARTED'
-  assert.ok(!/\breboot\b|\bpoweroff\b|\bmount\b|\bchattr\b|\bkill\b/.test(cmd))
+  if(cmd.includes('setsid /bin/sh') && cmd.includes('confirmed(){') && !cmd.includes('HOLD108'))return denied?'':'STARTED'
+  assert.ok(!/\breboot\b|\bpoweroff\b|\bmount\b|\bchattr\b|\bkill\b/.test(cmd.includes('HOLD108')?cmd.split("printf %s '")[0]:cmd))
   const safe=cmd.replace(/\/user(disk|data)\//g,(_,x)=>fixture+'/user'+x+'/')
   const result=cp.spawnSync('sh',['-c',safe],{encoding:'utf8',cwd:fixture})
   return result.stdout.trim().replaceAll(fixture,'')
@@ -34,7 +34,7 @@ async function main(){
   assert.equal(readings('temp=251\nvoltage_now=4300000').b.capacity,'–')
   const p=device=Object.assign(root.data(),root.methods)
   for(const [k,get] of Object.entries(root.computed))Object.defineProperty(p,k,{get})
-  await root.mounted.call(p);assert.equal(p.modal,'layout');assert(!p.isPortraitV);assert.equal(p.cores.length,2);assert.equal(p.cores[1].id,'2');assert.equal(p.battery.current,-305)
+  await root.mounted.call(p);assert.equal(p.modal,'model');await p.setModel('auto');assert.equal(read(fixture+d+'/model_mode'),'auto');assert.equal(p.modal,'layout');assert(!p.isPortraitV);assert.equal(p.cores.length,2);assert.equal(p.cores[1].id,'2');assert.equal(p.battery.current,-305)
   await p.setLayoutMode('portrait');assert(p.isPortraitV);assert.equal(read(fixture+d+'/layout_mode'),'portrait');p.chooseLayout();await p.setLayoutMode('auto');assert(!p.isPortraitV)
   assert.equal(p.battery.temp,'–');assert.equal(p.battery.capacity,85)
   console.log('PASS first run, layout, rotation, missing battery fields and sparse CPUs')
@@ -50,6 +50,10 @@ async function main(){
   hide=true;await p.pickFps(10);hide=false;assert.equal(read(fixture+d+'/target_fps'),'60');p.onShow()
   p.retired='X3S';levels.length=0;await p.pickFps(30);assert.deepEqual(levels,[]);p.dismiss();p.retired=''
   console.log('PASS 80 taps -> one last value, same level suppressed, hide before and during, retired model blocked')
+  assert(await setStartup(d,true,48));assert.equal((await startup(d)).match,'1/1')
+  const firstHook=read(hook);assert(await setStartup(d,true,48));assert.equal(read(hook),firstHook)
+  assert(await setStartup(d,false,48));assert.equal(read(hook),'#!/bin/sh\n')
+  fs.renameSync(hook,hook+'.real');fs.symlinkSync('skip_login.sh.real',hook)
   const initial='#!/bin/sh\n# unrelated third party boot.sh\ntrue'
   fs.writeFileSync(hook,initial);assert.equal((await startup(d)).active,false);assert.equal(read(hook),initial)
   denied=true;assert(!await setStartup(d,true,48));assert.equal(read(hook),initial);denied=false
@@ -57,8 +61,8 @@ async function main(){
     assert(await setStartup(d,true,48));assert.equal((await startup(d)).active,true)
     assert(await setStartup(d,false,48));assert.equal((await startup(d)).active,false)
   }
-  assert.equal(read(hook),initial);assert.equal(read(hook).split('# [笔上调度]').length,1)
-  fs.appendFileSync(hook,'\n# [笔上调度]\ntrue\n');assert.equal(await startup(d),null)
+  assert(fs.lstatSync(hook).isSymbolicLink());assert.equal(read(hook),initial);assert.equal(read(hook).split('# [笔上调度]').length,1)
+  fs.appendFileSync(hook,'\n# [笔上调度]\ntrue\n');assert.equal((await startup(d)).match,'0/0')
   console.log('PASS startup read-only, protected file, three cycles, third party preserved, ambiguous marker')
   for(const f of ['YD_PEN_APP.log.0','YD_PEN_APP.log.12','YD_PEN_APP.log.0.1','YD_PEN_APP.log','other.log.1'])fs.writeFileSync(logs+'/'+f,'data')
   p.askConfirm('clean');p.dismiss();assert.equal(fs.readdirSync(logs).length,5)

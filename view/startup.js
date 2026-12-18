@@ -1,59 +1,255 @@
-// 留用兼容入口。现有入口完全匹配时只改本应用私有文件，不碰第三方脚本。
+// Resolve only data-partition links. Never replace the symlink or edit an arbitrary target.
 const HOOKS = ['/userdisk/skip_re/skip_login.sh','/userdata/skip_re/skip_login.sh']
 const TAG = '# [笔上调度]'
 function launchLine(dir) { return '[ -x '+dir+'/boot.sh ] && '+dir+'/boot.sh &' }
+const resolveHook=`
+h=$(readlink -f "$p") || exit 1
+case "$h" in /userdisk/*|/userdata/*) ;; *) exit 1;; esac
+[ ! -L "$h" ] && { [ ! -e "$h" ] || { [ -f "$h" ] && [ -r "$h" ]; }; } || exit 1
+`
 async function startup(dir) {
-    if (!dir) return null
-    const hook = await sh('for p in '+HOOKS.join(' ')+'; do if [ -f "$p" ]; then echo "$p"; exit; fi; done; for p in /userdisk /userdata; do if [ -d "$p" ]; then echo "$p/skip_re/skip_login.sh"; exit; fi; done')
-    if (!HOOKS.includes(hook)) return null
-    const line = launchLine(dir)
-    const result = await sh('h='+hook+'; if [ -L "$h" ]; then exit 1; elif [ ! -e "$h" ]; then echo absent; elif [ -r "$h" ]; then prev=; n=0; tag=0; while IFS= read -r l || [ -n "$l" ]; do if [ "$l" = '+quote(TAG)+' ]; then tag=$((tag+1)); fi; if [ "$prev" = '+quote(TAG)+' ] && [ "$l" = '+quote(line)+' ]; then n=$((n+1)); fi; prev=$l; done < "$h"; echo "$tag/$n"; fi; if [ -x '+dir+'/boot.sh ]; then echo on; else echo off; fi')
-    const [match, flag] = result.split('\n')
-    if (!['absent','0/0','1/1'].includes(match) || !['on','off'].includes(flag)) return null
-    const owned=flag==='on' && (match==='1/1'||(await sh('head -n 2 '+dir+'/boot.sh 2>/dev/null')).includes('HOLD108'))
-    return {hook,match,active:!!owned}
+    if(!dir)return null
+    const hook=await sh('for p in '+HOOKS.join(' ')+'; do if [ -f "$p" ] || [ -L "$p" ]; then echo "$p"; exit; fi; done; for p in /userdisk/ /userdata/; do if [ -d "$p" ] && [ -w "$p" ]; then echo "$p"skip_re/skip_login.sh; exit; fi; done')
+    if(!HOOKS.includes(hook))return null
+    const result=await sh(`p=${quote(hook)}; b=${quote(dir+'/boot.sh')}
+if [ ! -e "$p" ] && [ ! -L "$p" ]; then echo absent
+else
+    ${resolveHook}
+    n=0; managed=0; prev=; cr=$(printf '\\r')
+    while IFS= read -r l || [ -n "$l" ]; do
+        l=\${l%"$cr"}
+        if [ "$l" = ${quote(launchLine(dir))} ]; then
+            n=$((n+1))
+            if [ "$prev" = ${quote(TAG)} ]; then managed=$((managed+1)); fi
+        fi
+        prev=$l
+    done < "$h"
+    if [ "$n" = 1 ] && [ ! -x "$h" ]; then echo permission; else echo "$n/$n"; fi
+    if [ "$managed" = 0 ] && [ "$n" = 1 ]; then echo reuse; fi
+fi
+[ ! -L "$b" ] || exit 1
+if [ -x "$b" ] && [ -f "$b" ]; then echo on; else echo off; fi`)
+    const rows=result.split('\n'), match=rows[0], flag=rows[rows.length-1]
+    if(!/^(absent|permission|\d+\/\d+)$/.test(match)||!['on','off'].includes(flag))return null
+    const active=flag==='on' && (match==='1/1'||(await sh('head -n 2 '+dir+'/boot.sh 2>/dev/null')).includes('HOLD108'))
+    return {hook,match,active,reuse:rows.includes('reuse')}
 }
-function retiredBoard(board){
-    const b=String(board||'').trim().split(/\s+/)[0]
-    if(/^(?:Cherry-3566|RK3566_Cherry)_V0$/i.test(b))return 'X3S'
-    return b==='Almond_V0'?'P5':''
+// Insert immediately after the shebang, before any early exit. Keep non-owned lines byte-for-byte.
+async function editHook(hook,dir,on){
+    if(!HOOKS.includes(hook)||!dir)return false
+    const cmd=`p=${quote(hook)}; tag=${quote(TAG)}; line=${quote(launchLine(dir))}; on=${on?1:0}
+if [ "$on" = 1 ]; then mkdir -p "\${p%/*}" || exit 1
+elif [ ! -e "$p" ] && [ ! -L "$p" ]; then echo OK; exit 0; fi
+${resolveHook}
+if [ -f "$h" ]; then
+    attrs=$(lsattr -d "$h" 2>/dev/null || true)
+    case "\${attrs%% *}" in *i*|*a*) [ "$on" = 0 ] && echo OK; exit 0;; esac
+fi
+umask 077
+exec 8<"\${h%/*}" && flock -n 8 || exit 1
+t=$(mktemp "$h.ps.XXXXXX") || exit 1
+trap 'rm -f "$t"' EXIT
+insert(){ if [ "$on" = 1 ]; then printf '%s\\n%s\\n' "$tag" "$line"; fi; }
+rewrite(){
+    first=1; pending=; cr=$(printf '\\r')
+    while :; do
+        l=; nl=1; IFS= read -r l || nl=0
+        [ "$nl" = 1 ] || [ -n "$l" ] || break
+        if [ "$first" = 1 ]; then
+            first=0
+            case "$l" in '#!'*) printf '%s\\n' "$l" || return 1; insert || return 1; continue;; esac
+            insert || return 1
+        fi
+        plain=\${l%"$cr"}
+        if [ -n "$pending" ]; then
+            if [ "$plain" = "$line" ]; then pending=; continue; fi
+            printf '%s\\n' "$pending" || return 1; pending=
+        fi
+        if [ "$plain" = "$tag" ] && [ "$nl" = 1 ]; then pending=$l; continue; fi
+        printf '%s' "$l" || return 1
+        if [ "$nl" = 1 ]; then printf '\\n' || return 1; fi
+    done
+    if [ -n "$pending" ]; then printf '%s\\n' "$pending" || return 1; fi
+    if [ "$first" = 1 ] && [ "$on" = 1 ]; then printf '#!/bin/sh\\n' && insert || return 1; fi
+}
+if [ -f "$h" ]; then
+    before=$(cksum < "$h") || exit 1
+    cp -p "$h" "$t" && rewrite < "$h" > "$t" || exit 1
+    if cmp -s "$h" "$t" && { [ "$on" = 0 ] || [ -x "$h" ]; }; then echo OK; exit 0; fi
+    if [ "$on" = 1 ]; then chmod u+x "$t" || exit 1; fi
+else
+    [ "$on" = 1 ] || { echo OK; exit 0; }
+    rewrite </dev/null > "$t" && chmod 755 "$t" || exit 1
+fi
+if [ -n "$before" ]; then [ "$(cksum < "$h")" = "$before" ] || exit 1; else [ ! -e "$h" ] || exit 1; fi
+[ "$(readlink -f "$p")" = "$h" ] && sh -n "$t" && mv -f "$t" "$h" && echo OK`
+    return await sh(cmd)==='OK'
+}
+// The lifecycle still calls this 1.0.8 hook. C is now gated by the native probe.
+function retiredBoard(){return ''}
+const SMOOTH_SOURCE=/*SMOOTH_SOURCE*/null
+// On upgrade, wait for the old singleton to observe the missing launcher.
+async function retireHelper(dir,name){
+    if(!dir||!['smooth','boot'].includes(name))return false
+    const lock=name==='boot'?'hold.lock':'smooth.lock'
+    return await sh(`cd ${dir} || exit 1
+[ ! -L ${name}.sh ] && [ ! -L ${lock} ] && [ ! -d ${name}.sh.disabled ] || exit 1
+if [ -e ${name}.sh ]; then mv -f ${name}.sh ${name}.sh.disabled || exit 1; fi
+if [ -f ${lock} ]; then
+    exec 8<${lock} || exit 1
+    i=0; while ! flock -n 8; do i=$((i+1)); [ $i -lt 62 ] || exit 1; usleep 100000 2>/dev/null || sleep 0.1; done
+fi
+echo OFF`)==='OFF'
+}
+async function gpuScript(dir){
+    if(!dir||!SMOOTH_SOURCE)return false
+    const script=SMOOTH_SOURCE.replace('__DIR__',dir)
+    if((await load(dir,'smooth.sh'))===script.trim() && await sh('test -x '+dir+'/smooth.sh && test ! -L '+dir+'/smooth.sh && echo OK')==='OK')return true
+    if(await sh('test -f '+dir+'/smooth.sh && echo OLD')==='OLD' && !await retireHelper(dir,'smooth'))return false
+    return await sh(`cd ${dir} || exit 1
+[ ! -L smooth.sh ] && [ ! -d smooth.sh ] || exit 1
+umask 077; t=$(mktemp ./smooth.XXXXXX) || exit 1
+trap 'rm -f "$t"' EXIT
+printf %s ${quote(script)} > "$t" && sh -n "$t" && chmod 700 "$t" && mv -f "$t" smooth.sh && echo OK`)==='OK'
+}
+async function gpuCeiling(dir){
+    if(!dir||!SMOOTH_SOURCE)return 0
+    const result=await sh(`cd ${dir} || exit 1
+/bin/sh -c ${quote(SMOOTH_SOURCE.replace('__DIR__',dir))} probe probe`)
+    return /^\d{7,10}$/.test(result)?Math.round(Number(result)/1e6):0
+}
+async function smoothPolicy(dir,f,cls,extreme){
+    if(!dir||!SMOOTH_SOURCE)return false
+    if(extreme===undefined)extreme=(await load(dir,'extreme_mode'))==='1'
+    if(!extreme && (cls!=='C'||f<=30)){
+        if(await sh('test -f '+dir+'/smooth.sh && echo OLD')==='OLD')return retireHelper(dir,'smooth')
+        return true
+    }
+    if(!extreme && (await sh('get_pcba_version 2>/dev/null | head -1'))!=='Almond_V0')return false
+    if(!await gpuScript(dir))return false
+    const result=await sh(`cd ${dir} || exit 1
+p=$(pidof miniapp); case "$p" in ''|*[!0-9]*) exit 1;; esac
+read -r line < /proc/$p/stat || exit 1; set -- $line
+stamp="$p-\${22}"; umask 077; t=$(mktemp ./session.XXXXXX) || exit 1
+printf '%s %s\n' "$stamp" ${cls==='C'?'C':cls==='B'?'B':'A'} > "$t" && mv -f "$t" gpu_session || exit 1
+(setsid /bin/sh "$PWD/smooth.sh" "$p" </dev/null >/dev/null 2>&1 &)
+for i in 1 2 3 4 5 6 7 8 9; do
+    usleep 160000 || sleep 1
+    if [ -f smooth.state ] && [ -f smooth.lock ]; then
+        read -r seen pol level ext actual hot < smooth.state
+        if [ "$seen" = "$stamp" ] && [ "$pol" = ${cls==='C'?'C':cls==='B'?'B':'A'} ] && [ "$ext" = ${extreme?1:0} ] && [ "$level" = "$(cat target_fps)" ]; then
+            if (exec 8<smooth.lock && ! flock -n 8); then echo LIVE;exit 0;fi
+        fi
+    fi
+done`)
+    return result==='LIVE'
 }
 const HOLD_SOURCE=/*HOLD_SOURCE*/null
-function startupText(dir){return HOLD_SOURCE.replace('__DIR__',dir)}
-async function installHold(dir,upgrade){
+function startupText(dir,cls='A'){return HOLD_SOURCE.replace('__DIR__',dir).replace('__CLASS__',cls==='B'?'B':cls==='C'?'C':'A')}
+async function installHold(dir,upgrade,cls='A'){
     const path=dir+'/boot.sh',tmp=path+'.new.'+Date.now()
-    const script=startupText(dir)
+    const script=startupText(dir,cls)
     const guard='[ ! -L '+path+' ] && [ ! -d '+path+' ] && '
     const keep=upgrade?'( [ -e '+path+'.pre108 ] || cp -p '+path+' '+path+'.pre108 ) && ':''
     const result=await sh(guard+keep+'(umask 077; set -C; printf %s '+quote(script)+' > '+tmp+') && sh -n '+tmp+' && chmod 700 '+tmp+' && mv -f '+tmp+' '+path+' && echo READY')
     return result==='READY'
 }
-async function startHold(dir,applied){
+async function startHold(dir,applied,cls){
+    if(cls==='B' && await sh('cd '+dir+' && [ cfg.json -ef /etc/miniapp/resources/cfg.json ] && echo MOUNTED')!=='MOUNTED')return false
     const script=dir+'/boot.sh'
     const flag=applied?' applied':''
-    return await sh('cd '+dir+' || exit 1; command -v flock >/dev/null && command -v setsid >/dev/null && [ -x boot.sh ] || exit 1; (setsid /bin/sh '+script+flag+' </dev/null >/dev/null 2>&1 &); echo STARTED')==='STARTED'
+    // Keep the launching shell alive until the worker detaches and confirms this desktop.
+    return await sh(`cd ${dir} || exit 1
+[ -x boot.sh ] && [ ! -L hold.lock ] || exit 1
+confirmed(){
+    [ -f hold.status ] && [ -f hold.lock ] || return 1
+    (exec 8<hold.lock || exit 1; flock -n 8 && exit 1
+     p=$(pidof miniapp); case "$p" in ''|*[!0-9]*) exit 1;; esac
+     read -r line < /proc/$p/stat || exit 1
+     set -- $line
+     read -r stamp ok < hold.status || exit 1
+     [ "$stamp" = "$p-\${22}" ] && [ "$ok" = 1 ])
 }
-async function inspectHold(dir){
+for attempt in 1 2; do
+    (setsid /bin/sh ${script}${flag} </dev/null >/dev/null 2>&1 &)
+    for pause in 1 2 3 4; do
+        sleep 0.15
+        if confirmed; then sleep 0.15; if confirmed; then echo STARTED; exit 0; fi; fi
+    done
+done`)==='STARTED'
+}
+async function inspectHold(dir,cls='A'){
     const script=await load(dir,'boot.sh')
-    if(script===startupText(dir).trim()){
+    if(script===startupText(dir,cls).trim()){
         const r=await sh('cd '+dir+' || exit 1; if [ -f hold.lock ] && command -v flock >/dev/null; then (exec 8<hold.lock; if ! flock -n 8; then p=$(pidof miniapp); case "$p" in ""|*[!0-9]*) echo WAIT;; *) if [ -r /proc/$p/stat ]; then read -r line < /proc/$p/stat; set -- $line; read -r stamp ok < hold.status; if [ "$stamp" = "$p-${22}" ] && [ "$ok" = 1 ]; then echo LIVE; else echo WAIT; fi; fi;; esac; fi); fi')
         return r==='LIVE'||r==='WAIT'?r:'RESTART'
     }
+    if(script.startsWith('#!/bin/sh\n# HOLD108 PenScheduler ') && script.includes("D='"+dir+"'"))return 'LEGACY'
     if(script.startsWith('#!/bin/sh\nF=$(cat '+dir+'/target_fps) || exit 1') && script.includes('http://localhost/setRenderConfig') && script.endsWith('exit 1'))return 'LEGACY'
     return 'UNKNOWN'
 }
-async function setStartup(dir,on,fps){
+const CFG_PATH='/etc/miniapp/resources/cfg.json'
+// Only mount the private copy. A foreign bind mount must survive both apply and reset.
+async function syncCfgMount(dir,fps){
+    if(!dir||!LEVELS.includes(fps))return false
+    const cfg=dir+'/cfg.json'
+    const raw=await sh('cat '+CFG_PATH+' 2>/dev/null')
+    let json
+    try{
+        json=JSON.parse(raw)
+        if(!json.screen||typeof json.screen!=='object'||Array.isArray(json.screen))return false
+        json.screen.fps_max=fps
+    }catch(_){return false}
+    return await sh(`umask 077; src=${CFG_PATH}; cfg=${quote(cfg)}
+[ ! -L "$cfg" ] && [ ! -d "$cfg" ] && [ -r /proc/mounts ] || exit 1
+if grep -Fq " $src " /proc/mounts; then
+    [ "$cfg" -ef "$src" ] || exit 1
+    umount "$src" || exit 1
+fi
+t=$(mktemp "$cfg.XXXXXX") || exit 1
+trap 'rm -f "$t"' EXIT
+printf %s ${quote(JSON.stringify(json))} > "$t" && chmod 644 "$t" && mv -f "$t" "$cfg" && mount --bind "$cfg" "$src" && echo OK`)==='OK'
+}
+async function clearCfgMount(dir){
+    return await sh(`src=${CFG_PATH}; cfg=${quote(dir+'/cfg.json')}
+if [ ! -L "$cfg" ] && [ -f "$cfg" ] && [ "$cfg" -ef "$src" ] && grep -Fq " $src " /proc/mounts; then
+    umount "$src" || exit 1
+fi; echo DONE`)==='DONE'
+}
+async function disableHold(dir){return retireHelper(dir,'boot')}
+async function migrateHold(dir,cls){
+    const status=await inspectHold(dir,cls)
+    if(status==='UNKNOWN')return false
+    if(status!=='LEGACY')return true
+    const backup=await sh(`cd ${dir} && [ ! -L boot.sh ] && [ -f boot.sh ] && ( [ -f boot.sh.pre109 ] || cp -p boot.sh boot.sh.pre109 ) && echo OK`)
+    if(backup!=='OK')return false
+    if(await retireHelper(dir,'boot') && await installHold(dir,false,cls) && await startHold(dir,true,cls))return true
+    await sh(`cd ${dir} && [ -f boot.sh.disabled ] && [ ! -L boot.sh.disabled ] && mv -f boot.sh.disabled boot.sh && (setsid /bin/sh "$PWD/boot.sh" applied </dev/null >/dev/null 2>&1 &)`)
+    return false
+}
+async function setStartup(dir,on,fps,cls='A'){
     const state=await startup(dir)
-    if(!state||!LEVELS.includes(fps))return false
-    const path=dir+'/boot.sh'
+    if(!state)return false
     if(!on){
-        if(!state.active)return true
-        return await sh('[ ! -L '+path+' ] && mv -f '+path+' '+path+'.disabled && echo OFF')==='OFF'
+        const stopped=!state.active || await disableHold(dir)
+        // The switch controls boot replay only. The active session keeps its settings.
+        const removed=state.reuse||state.match==='absent'||state.match==='0/0'||await editHook(state.hook,dir,false)
+        const cleared=cls!=='B'|| await clearCfgMount(dir)
+        return stopped && removed && cleared
     }
+    if(!LEVELS.includes(fps))return false
+    if(cls==='C' && !/^(Almond_V0|Cherry-3566_V0|RK3566_Cherry_V0)$/.test(await sh('get_pcba_version 2>/dev/null | head -1')))return false
     if(await sh('command -v flock >/dev/null && command -v setsid >/dev/null && echo TOOLS')!=='TOOLS')return false
-    if(!await setLevel(fps)||!await save(dir,'target_fps',String(fps)))return false
-    if(!await installHold(dir,state.active))return false
-    if(await startHold(dir,true))return true
-    await sh('mv -f '+path+' '+path+'.disabled')
+    if(!await setLevel(fps,cls)||!await save(dir,'target_fps',String(fps)))return false
+    if(cls==='B' && !await syncCfgMount(dir,fps))return false
+    const installed=state.active ? await migrateHold(dir,cls) : await installHold(dir,false,cls)
+    if(installed && await startHold(dir,true,cls) && (state.match==='1/1'||await editHook(state.hook,dir,true))){
+        const confirmed=await startup(dir)
+        if(confirmed && confirmed.match==='1/1' && confirmed.active){await smoothPolicy(dir,fps,cls);return true}
+    }
+    if(!state.active){
+        if(installed)await disableHold(dir)
+        if(cls==='B')await clearCfgMount(dir)
+    }
     return false
 }

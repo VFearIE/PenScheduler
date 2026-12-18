@@ -40,6 +40,13 @@
 .slide {transform:translateX(16px);}
 .btn {background-color:#e4edff;height:38px;justify-content:center;align-items:center;border-radius:13px;transition-property:background-color;transition-duration:160ms;}
 .half {width:49%;}
+.picker {height:44px;}
+.pickerValue {font-size:12px;color:#315da8;}
+.toolLabel {font-size:12px;font-weight:bold;color:#254d89;}
+.cleanBtn {width:31%;}
+.uploadBtn {width:45%;}
+.annBtn {width:20%;}
+.modelHint {font-size:12px;color:#445a77;}
 .long {width:66%;}
 .third {width:32%;}
 .neutral {background-color:#edf1f7;}
@@ -55,6 +62,9 @@
 .meter {height:5px;border-radius:3px;background-color:#e5ecf5;}
 .stat {align-items:center;}
 .about {background-color:#dfeaff;}
+.thanks {flex-shrink:0;align-items:center;justify-content:center;background-color:#eff4fb;border-radius:14px;}
+.thanksTitle {font-size:16px;font-weight:bold;color:#17355a;}
+.thanksName {font-size:14px;color:#315da8;margin-top:6px;}
 .aboutWrap {
     flex: 1;
     justify-content: center;
@@ -113,7 +123,14 @@
     font-size: 11px;
     color: #526681;
     text-align: center;
-    margin-top: 14px;
+    margin-top: 9px;
+    width: 100%;
+}
+.aboutRepo {
+    font-size: 12px;
+    color: #254d89;
+    text-align: center;
+    margin-top: 3px;
     width: 100%;
 }
 .mask {position:fixed;left:0px;right:0px;top:0px;bottom:0px;background-color:rgba(9,24,47,0.54);justify-content:center;align-items:center;}
@@ -142,3 +159,57 @@
 .verdictNo {background-color:#bd302d;}
 .verdictUnknown {background-color:#586682;}
 .verdictText {font-size:23px;font-weight:bold;color:#ffffff;text-align:center;}
+
+.riskWait {background-color:#bd5251;}
+.riskText {font-size:12px;color:#ffffff;font-weight:bold;}
+.riskPair {font-size:13px;margin-bottom:5px;color:#ad3c34;font-weight:bold;}
+
+.playLab {width:39%;background-color:#cef3eb;}
+.powerLab {width:29%;}
+.motionLab {position:fixed;left:0px;top:0px;background-color:#ffffff;justify-content:space-between;}
+.motionTitle {font-size:17px;font-weight:bold;color:#17355a;}
+.motionMeta {font-size:13px;color:#254d89;}
+.motionLane {background-color:#ffffff;flex-shrink:0;overflow:hidden;}
+.motionCar {height:100%;flex-shrink:0;}
+.motionBlue {background-color:#336aaf;transition-property:transform;transition-duration:2200ms;transition-timing-function:linear;}
+.motionGreen {background-color:#179079;}
+.labMode {background-color:#e4edff;}
+.motionTip {font-size:12px;line-height:16px;color:#526681;text-align:center;}
+
+.motionBack {width:48px;height:40px;margin-right:9px;align-items:center;justify-content:center;border-radius:12px;background-color:#eff4fb;}
+.motionArrow {font-weight:bold;color:#17355a;font-size:24px;}
+
+.motionHead {height:40px;padding-right:10px;}
+.motionFoot {align-items:center;justify-content:space-between;padding:2px 8px;}
+.motionInfo {height:30px;padding-left:8px;}
+.motionMicro {font-size:11px;line-height:14px;color:#254d89;}
+.secondLane {background-color:#ffffff;}
+.blueLegend {font-size:12px;color:#254d89;font-weight:bold;}
+.greenLegend {font-size:12px;color:#0e705b;font-weight:bold;margin-left:10px;}
+
+.sceneSurface {overflow:hidden;width:960px;height:266px;background-color:#edf2f9;flex-direction:row;}
+.sceneList {flex-shrink:0;width:720px;height:266px;}
+.sceneColumn {width:720px;flex-shrink:0;transition-property:transform;transition-duration:2600ms;transition-timing-function:linear;}
+.sceneCell {width:700px;height:68px;margin:3px;flex-direction:row;align-items:center;background-color:#ffffff;border-radius:12px;}
+.sceneAvatar {width:46px;height:46px;margin:8px;border-radius:23px;background-color:#3266aa;justify-content:center;align-items:center;}
+.sceneNum {font-size:15px;color:#ffffff;}
+.sceneTitle {font-size:19px;color:#172b46;font-weight:bold;}
+.sceneBody {font-size:15px;color:#394962;}
+.sceneSide {flex-shrink:0;width:860px;height:265px;flex-direction:row;transition-property:transform;transition-duration:2600ms;transition-timing-function:ease-out;}
+.sceneCard {flex-shrink:0;width:161px;height:240px;margin:5px;background-color:#cbefef;border-radius:18px;align-items:center;justify-content:center;}
+
+.sceneRoot {position:fixed;top:0px;left:0px;overflow:hidden;background-color:#edf2f9;}
+.sceneBar {position:absolute;top:0px;left:0px;flex-direction:row;justify-content:space-between;align-items:center;}
+.sceneReplay {width:64px;height:40px;align-items:center;justify-content:center;border-radius:12px;background-color:#e4edff;}
+.sceneReadout {font-size:12px;color:#17355a;background-color:#edf2f9;border-radius:10px;padding:5px;}
+.sceneCell {flex-shrink:0;overflow:hidden;}
+.sceneBody {lines:2;text-overflow:ellipsis;}
+.sceneTitle {lines:1;text-overflow:ellipsis;}
+
+.sceneStep {transition-duration:0ms;}
+
+.settingLine {flex-direction:row;align-items:center;justify-content:space-between;height:45px;flex-shrink:0;background-color:#eff4fb;border-radius:12px;padding-left:10px;padding-right:10px;}
+.settingText {color:#183e66;font-size:14px;font-weight:bold;}
+.settingHint {font-size:11px;line-height:14px;color:#445a77;lines:2;}
+.hotLine {background-color:#ffebdb;}
+.hotToggle {background-color:#b9501c;}

@@ -1,7 +1,7 @@
         resume(){
             if(!this.ready||this.dead||!this.visible)return
             this.later('poll',async()=>{
-                if(!this.busy && !this.pendingFps && this.visible)await this.monitor()
+                if(this.modal!=='motion' && this.modal!=='scene' && !this.busy && !this.pendingFps && this.visible)await this.monitor()
                 this.resume()
             },2000)
             if(!this.autoChecked) this.later('auto',()=>{
@@ -12,6 +12,8 @@
         onHide(){
             this.visible=false;this.session++;this.cancelPick();this.stopDrive()
             if(this._jobs){clearTimeout(this._jobs.poll);clearTimeout(this._jobs.auto)}
+            if(this.modal==='motion'||this.modal==='scene')this.closeMotion()
+            if(this.modal==='modelRisk')this.cancelModelWarning()
             if(this.modal==='confirm') this.dismiss()
             if(this._restore) this._restore()
         },
@@ -47,7 +49,7 @@
         if(!this.dir)this.info('存储暂不可用','仅支持临时调节，请检查应用数据目录。')
         else if(!MODES.some(m=>m.id===mode))this.chooseLayout()
         this.resume()
-        console.warn('[PS108] READY '+this.sw+'x'+this.sh+' cores='+this.cores.length+' fps='+this.fps+' persist='+this.persistState+' battery='+this.battery.capacity+' layout='+this.layoutMode)
+        console.warn('[PS109] READY '+this.sw+'x'+this.sh+' cores='+this.cores.length+' fps='+this.fps+' persist='+this.persistState+' battery='+this.battery.capacity+' layout='+this.layoutMode)
     },
     beforeDestroy(){this.onUnload()},
     unmounted(){this.onUnload()}

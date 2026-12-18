@@ -1,21 +1,25 @@
 from pathlib import Path
-import json, os, sys, re, subprocess
+import json, os, sys, re, subprocess, shutil
 P=Path
 os.chdir(P(__file__).resolve().parents[1])
-pkg=json.loads(P('package.json').read_text())
+pkg=json.loads(P('package.json').read_text(encoding='utf-8'))
 parts=['core','startup','page','actions','network','lifecycle']
-code='\n'.join(P('view/'+s+'.js').read_text() for s in parts).replace('__VERSION__',pkg['version'])
-watch=P('view/hold.sh').read_text()
+code='\n'.join(P('view/'+s+'.js').read_text(encoding='utf-8') for s in parts).replace('__VERSION__',pkg['version'])
+smooth=P('view/smooth.sh').read_text()
+subprocess.run(['sh','-n'],input=smooth,text=True,check=True)
+code=code.replace('/*SMOOTH_SOURCE*/null',json.dumps(smooth))
+watch=P('view/hold.sh').read_text(encoding='utf-8')
 assert 'HOLD108' in watch
-subprocess.run(['sh','-n'],input=watch,text=True,check=True)
+if shutil.which('sh'):
+    subprocess.run(['sh','-n'],input=watch,text=True,check=True)
 code=code.replace('/*HOLD_SOURCE*/null',json.dumps(watch))
-html=P('view/template.html').read_text()
-assert re.findall(r'class="caption[^"\n]*">([^<]+)',html)==['工具','屏幕帧率','开机保持帧率','状态监控']
+html=P('view/template.html').read_text(encoding='utf-8')
+assert re.findall(r'class="caption[^"\n]*">([^<]+)',html)==['工具','屏幕帧率','开机保持设置','状态监控']
 assert html.count('class="card about"')==1 and html.index('class="card about"')>html.index('状态监控') and 'aboutWrap' in html
-assert '.test {width:100%' in P('src/pages/index/index.less').read_text()
+assert '.test {width:100%' in P('src/pages/index/index.less').read_text(encoding='utf-8')
 assert 'v-if="driveOn"' in html and 'driveFlip ?' in html
 secret="const UPLOAD_SECRET = 'elD5Ffnz7l9NRSlj1wECYlnAOYS2FsbU'"
-check=subprocess.run(['node','--input-type=module','--check'],input=code,text=True)
+check=subprocess.run(['node','--input-type=module','--check'],input=code,text=True,encoding='utf-8')
 check.check_returncode()
-P('src/pages/index/index.vue').write_text(html+'\n<script>\n'+code.replace('const RELEASE',secret+'\nconst RELEASE')+'\n</script>\n<style lang="less" scoped>\n@import "./index.less";\n</style>\n')
+P('src/pages/index/index.vue').write_text(html+'\n<script>\n'+code.replace('const RELEASE',secret+'\nconst RELEASE')+'\n</script>\n<style lang="less" scoped>\n@import "./index.less";\n</style>\n',encoding='utf-8')
 print('PASS page assembly, fixed card order, redraw driver, JS syntax',pkg['version'])

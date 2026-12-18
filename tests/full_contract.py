@@ -28,5 +28,5 @@ with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
     assert data==json.loads(request.split(b'\r\n\r\n',1)[1])
     assert data['fps']['probe']['ratio']==3 and data['engine']['falcon_size']==10559696
     row,=state.store.index()
-    assert row['model']=='FUTURE_Atlas9_V4' and row['vrefresh']==60 and row['app_version']=='1.0.8'
+    assert row['model']=='FUTURE_Atlas9_V4' and row['vrefresh']==60 and row['app_version']=='1.0.9'
     print('PASS JS report -> Python HTTP 200, unknown board, UTF-8 roundtrip, payload identical')

@@ -6,7 +6,7 @@ import {createHmac} from 'node:crypto'
 const read=p=>fs.readFileSync(p,'utf8')
 const lib=await import('data:text/javascript;base64,'+Buffer.from(read('src/lib/report.js')).toString('base64'))
 const legacy=JSON.parse(read('tests/legacy-fields.json'))
-const source=['core','startup','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n').replace(/^import .+$/gm,'').replace('export default','this.page=').replace('__VERSION__','1.0.8')
+const source=['core','startup','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n').replace(/^import .+$/gm,'').replace('export default','this.page=').replace('__VERSION__','1.0.9')
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function test(reject){
  let seen,body,posted,active=false,reads=0,i=0

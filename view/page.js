@@ -4,11 +4,14 @@ export default {
         return {
             dir:'', ready:false, visible:true, dead:false, session:0, polling:false,
             appVersion:APP_VERSION, release:RELEASE, aboutIcon:aboutIconImg,
+            sceneX:0,sceneY:0,sceneShown:false,sceneSpring:false,
+            motionStats:'',motionRates:'',motionShown:false,motionMode:0,motionX:0,motionY:0,
+            pendingModel:'',riskLeft:5,modelMode:'auto',autoClass:'未知',modelTitle:'自动',
             layoutMode:'auto', layoutLabel:'自动', layouts:MODES, isPortraitV:false,
             sw:936, sh:280, autoPortrait:false, shown:0, entered:false,
             options:[LEVELS.slice(0,3),LEVELS.slice(3)], fps:30, fallback:30,
             pendingFps:0, selectedFps:0, pickRevision:0, appliedFps:0, savedFps:0, retired:'', hasHook:false,
-            persistent:false, persistState:'读取中', persistNote:'点击开关更改启动设置',
+            extreme:false,gpuMax:0,persistent:false, persistState:'读取中', persistNote:'点击开关更改启动设置',
             cores:[], battery:readings('').b, metrics:[{k:'temp',t:'温度',u:'℃'},{k:'voltage',t:'电压',u:'V'},{k:'current',t:'电流',u:'mA'}],
             logSizeText:'–', busy:'', flash:'', modal:'', title:'', message:'', action:'',
             checkState:'unknown', checkBadge:'', t10:'–', t60:'–', ratio:'–', driveOn:false,driveFlip:false,stage:'8%',
@@ -17,6 +20,11 @@ export default {
         }
     },
     computed:{
+        sceneW(){return this.sw>=650?Math.round(this.sw*0.75):this.sw},
+        sceneH(){return Math.max(72,Math.min(240,this.sh-26))},
+        sceneCardStyle(){return {height:px(this.sh-1),transform:'translateX('+this.sceneX+'px)'}},
+        pxMotion(){return px(Math.max(52,Math.min(180,Math.round(this.sw*0.15))))},
+        motionLaneStyle(){return {width:px(this.sw),height:px(Math.floor((this.sh-(this.sw>=650?84:this.sw>=440?114:148))/2))}},
         pageStyle(){return {width:px(this.sw),height:px(this.sh)}},
         barStyle(){return {width:px(this.sw-20),marginLeft:'10px',height:'37px'}},
         railStyle(){
@@ -27,9 +35,14 @@ export default {
         stripStyle(){return {flexDirection:this.isPortraitV?'column':'row'}},
         tapSize(){return {height:px(this.isPortraitV || this.sh>=280 ? 40 : 33)}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
-        sheetStyle(){return {width:px(Math.min(this.modal==='ann'?680:340,this.sw-18))}},
+        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:340,this.sw-18))}},
+        modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
+            if(this.modal==='motionMenu')return {height:px(98)}
+            if(this.modal==='model')return {height:px(Math.min(this.sw<440?336:208,this.sh-74))}
+            if(this.modal==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
             if(this.modal==='result')return {height:px(Math.min(96,Math.max(55,this.sh-158)))}
+            if(this.modal==='confirm' && this.action==='extreme')return {height:px(Math.min(124,this.sh-116))}
             const space=this.sh- (this.modal==='layout'||this.modal==='wait'?85:125)
             const wanted=({layout:147,ann:250,note:130,result:95,confirm:62,wait:60,info:80})[this.modal]||80
             return {height:px(Math.min(wanted, Math.max(56,space)))}
@@ -37,9 +50,92 @@ export default {
     },
     methods:{
         noop(){},
+        clearMotion(){
+            if(this._jobs){clearTimeout(this._jobs.motion);clearTimeout(this._jobs.turn)}
+            clearInterval(this._motionInterval);this._motionInterval=null
+            this.sceneShown=false;this.sceneSpring=false;this.sceneX=0;this.sceneY=0
+            this.motionShown=false;this.motionX=0;this.motionY=0
+        },
+        async sampleMotion(seq){
+            const live=()=>seq===this._sampleSeq && (this.modal==='motion'||this.modal==='scene') && this.visible && !this.dead
+            if(!live())return
+            const raw=await sh(MOTION_SAMPLE)
+            if(!live())return
+            const m=parseMotionSample(raw)
+            this.motionStats=m.stats;this.motionRates=m.rate
+            this.later('motionSample',()=>this.sampleMotion(seq),m.rate?400:1300)
+        },
+        openMotion(){
+            if(!this.available())return
+            this.show('motionMenu','动画测试')
+        },
+        launchMotion(type){
+            if(this.modal!=='motionMenu'||!this.visible||this.dead||!['motion','scene'].includes(type))return
+            this.modal=type;this.motionMode=0
+            if(type==='scene')this.playScene();else this.playMotion()
+            this.motionStats='采样中…';this.motionRates=''
+            this._sampleSeq=(this._sampleSeq||0)+1
+            const seq=this._sampleSeq
+            this.later('motionSample',()=>this.sampleMotion(seq),280)
+        },
+        playScene(){
+            if(this.modal!=='scene'||this.dead||!this.visible)return
+            this.clearMotion()
+            const step=Math.floor(1000/this.fps)
+            const live=()=>this.visible&&!this.dead&&this.modal==='scene'
+            this.later('motion',()=>{
+                if(!live())return
+                this.sceneShown=true
+                this.later('turn',()=>{
+                    if(!live())return
+                    this.sceneY=-Math.min(1200,Math.max(220,2072-this.sh))
+                    this.later('turn',()=>{
+                        if(!live())return
+                        this.sceneY=0;this.sceneX=-Math.min(620,Math.round(this.sw*0.75))
+                        this.later('turn',()=>{
+                            if(!live())return
+                            this.sceneSpring=true;this.sceneX=0
+                            const start=Date.now()
+                            this._motionInterval=setInterval(()=>{
+                                if(!live()){this.clearMotion();return}
+                                const dt=(Date.now()-start)%850
+                                this.sceneY=-Math.round(290*(1-Math.cos(dt/62)*Math.exp(-dt/240)))
+                            },step)
+                            this.later('turn',()=>{
+                                if(live())this.closeMotion()
+                            },2650)
+                        },2750)
+                    },2750)
+                },350)
+            },40)
+        },
+        switchMotion(){this.motionMode=(this.motionMode+1)%3;this.playMotion()},
+        closeMotion(){this._sampleSeq=(this._sampleSeq||0)+1;if(this._jobs)clearTimeout(this._jobs.motionSample);this.clearMotion();this.dismiss()},
+        playMotion(){
+            this.clearMotion()
+            const live=()=>this.modal==='motion' && !this.dead && this.visible
+            const distance=Math.max(1,this.sw-parseInt(this.pxMotion,10))
+            const swing=right=>{
+                if(!live())return
+                if(this.motionMode!==2)this.motionX=right?distance:0
+                if(this.motionMode!==1){
+                    const start=Date.now();clearInterval(this._motionInterval)
+                    this._motionInterval=setInterval(()=>{
+                        if(!live()){this.clearMotion();return}
+                        const t=Math.min(66,Math.max(0,Math.floor((Date.now()-start)*30/1000)))/66
+                        this.motionY=Math.round(distance*(right?t:1-t))
+                        if(t===1){clearInterval(this._motionInterval);this._motionInterval=null}
+                    },8)
+                }
+                this.later('turn',()=>swing(!right),2260)
+            }
+            this.later('motion',()=>{if(live()){this.motionShown=true;this.later('turn',()=>swing(true),100)}},40)
+        },
         aboutStyle(name){
-            const w = Math.min(this.sw-16,this.isPortraitV?500:640)
-            const scale = Math.min(1, (w-28)/300, (this.isPortraitV?210:this.sh-45)/210)
+            const stacked=this.isPortraitV || this.sw<480
+            if(name==='thanks')return stacked?{height:'72px',marginBottom:'10px'}:{width:'156px',marginRight:'10px'}
+            const w=this.sw-40-(stacked?0:166)
+            const scale=Math.min(1,w/295,(stacked?220:this.sh-74)/216)
             if(scale>=1) return {}
             const n=v=>px(v*scale)
             const box={width:n(88),height:n(88)}
@@ -47,14 +143,15 @@ export default {
             if(name==='aboutIconImg')return {...box,borderRadius:n(20)}
             if(name==='aboutName')return {fontSize:n(39)}
             if(name==='metaValue')return {fontSize:n(20)}
-            if(name==='metaItem')return {marginLeft:n(20),marginRight:n(20)}
-            return {marginTop:n(14)}
+            if(name==='metaItem')return {marginLeft:n(18),marginRight:n(18)}
+            return {marginTop:n(10)}
         },
         cardStyle(i){
             const portrait=this.isPortraitV, base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
-            const w=portrait? Math.min(500,this.sw-16) : (i===4? Math.min(this.sw-16,base*2):base)
-            const h=portrait? (i===4?210:260) : Math.min(310,Math.max(195,this.sh-45))
-            return {width:px(w),height:px(h),marginRight:portrait?'0px':'8px',marginBottom:portrait?'8px':'0px',opacity:this.shown>i?1:0.88,transform:this.shown>i?'translateY(0px)':'translateY(5px)'}
+            const w=portrait? Math.min(500,this.sw-16) : (i===4? Math.min(this.sw-16,base*2+166):base)
+            const h=portrait? (i===4?310:260) : Math.min(310,Math.max(195,this.sh-45))
+            const flexDirection=i===4 && !portrait && this.sw>=480?'row':'column'
+            return {width:px(w),height:px(h),flexDirection,marginRight:portrait?'0px':'8px',marginBottom:portrait?'8px':'0px',opacity:this.shown>i?1:0.88,transform:this.shown>i?'translateY(0px)':'translateY(5px)'}
         },
         later(name,fn,ms){
             if (!this._jobs || this.dead) return
@@ -81,8 +178,63 @@ export default {
             try { await fn() } catch(_){this.info('操作未完成','请检查设备状态后重试。')}
             finally {this.busy=''}
         },
+        chooseModel(){if(this.available())this.show('model','选择机型')},
+        applyModel(mode){
+            this.modelMode=MODEL_MODES.includes(mode)?mode:'auto'
+            this.modelTitle=this.modelMode==='auto'?(this.autoClass==='未知'?'自动':'自动·'+this.autoClass):this.modelMode+'类'
+            this.appliedFps=0;this.checkState='unknown';this.checkBadge=''
+        },
+        cancelModelWarning(){
+            if(this.modal!=='modelRisk'||this.busy)return
+            this.pendingModel='';this.riskLeft=5;this._riskDue=0
+            if(this._jobs)clearTimeout(this._jobs.modelTimer)
+            this.show('model','选择机型')
+        },
+        async setModel(mode){
+            if(this.modal!=='model'||this.busy||!this.ready||!MODEL_MODES.includes(mode)||this.dead||!this.visible)return
+            if(mode!=='auto' && mode!==this.autoClass){
+                this.pendingModel=mode;this.riskLeft=5
+                this.show('modelRisk','确认机型选择','当前自动识别的机型与您选择的机型型号不符，请您确认机型选择正确，否则可能导致系统破坏性风险。')
+                this._riskDue=Date.now()+5000
+                const tick=()=>{
+                    if(this.dead||!this.visible||this.modal!=='modelRisk'||this.pendingModel!==mode)return
+                    this.riskLeft=Math.max(0,Math.ceil((this._riskDue-Date.now())/1000))
+                    if(this.riskLeft)this.later('modelTimer',tick,100)
+                }
+                this.later('modelTimer',tick,100);return
+            }
+            return this.commitModel(mode)
+        },
+        confirmModel(){
+            if(this.modal!=='modelRisk'||this.busy||this.dead||!this.visible||this.riskLeft!==0||!this._riskDue||Date.now()<this._riskDue)return
+            const mode=this.pendingModel
+            if(!['A','B','C'].includes(mode))return
+            this.pendingModel='';this._riskDue=0
+            return this.commitModel(mode)
+        },
+        async commitModel(mode){
+            if(this.busy||this.dead||!this.visible)return
+            this.busy='model'
+            try {
+                const changed=effectiveModel(mode,this.autoClass)!==modelClass(this)
+                const wasOn=this.persistent
+                if(changed && wasOn){
+                    const disabled=await setStartup(this.dir,false,this.fps,modelClass(this))
+                    await this.readStartup()
+                    if(!disabled){this.info('机型未更改','请先关闭原机型的开机保持。');return}
+                }
+                if(changed && modelClass(this)==='C' && !this.extreme)await smoothPolicy(this.dir,0,'C',false)
+                const saved=await save(this.dir,'model_mode',mode)
+                this.applyModel(mode);this.dismiss()
+                if(!saved){this.info('机型仅本次有效','无法写入应用数据目录。');return}
+                if(changed && wasOn){this.info('机型已更改','原机型保持已关闭，请验证帧率后重新开启。');return}
+                if(this.persistent && this.savedFps)await this.recoverHold()
+            }finally{this.busy=''}
+            if(this._askLayout){this._askLayout=false;this.chooseLayout()}
+        },
         chooseLayout(){if(this.available()) this.show('layout','选择显示模式')},
         applyLayout(mode){
+            this._askLayout=!MODES.some(m=>m.id===mode)
             const m=MODES.find(x=>x.id===mode)||MODES[0]
             this.layoutMode=m.id; this.layoutLabel=m.id==='auto'?'自动':m.name.slice(0,2)
             this.isPortraitV=m.id==='auto'?this.autoPortrait:m.id==='portrait'
@@ -101,24 +253,58 @@ export default {
             } finally {this.polling=false}
         },
         async readSettings(){
+            if(!this.ready){
+                const board=await sh('get_pcba_version 2>/dev/null | head -1')
+                const dt=await sh('cat /proc/device-tree/model 2>/dev/null | tr -d "\\000"')
+                this._p5=board==='Almond_V0';this.autoClass=detectModel(board,dt)
+                const mode=await load(this.dir,'model_mode')
+                this.applyModel(mode)
+                if(!MODEL_MODES.includes(mode) && this.dir)this.show('model','选择机型')
+            }
             const record=Number(await load(this.dir,'target_fps'))
             this.savedFps=LEVELS.includes(record)?record:0
-            this.fps=this.savedFps||this.fallback
             const kb=await logKB();this.logSizeText=kb===null?'–':sizeText(kb)
             await this.readStartup()
+            const native=nativeClass(modelClass(this))?probeNativeFps():null
+            const actual=native && LEVELS.includes(native.fps)?native.fps:0
+            if(nativeClass(modelClass(this)))this.appliedFps=actual
+            if(!this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=45 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
+            this.fps=(!this.persistent && actual) || this.savedFps || this.fallback
+        },
+        toggleExtreme(){
+            if(!this.available())return
+            if(this.extreme)return this.run('extreme',()=>this.updateExtreme(false))
+            this.askConfirm('extreme')
+        },
+        async updateExtreme(on){
+            const cls=modelClass(this), dir=this.dir
+            if(on){
+                this.gpuMax=await gpuCeiling(dir)
+                if(!this.gpuMax){this.info('极致模式不可用','未找到可控的 GPU 频率和温度接口。');return false}
+                if(!this.savedFps && !await save(dir,'target_fps',String(this.fps))){this.info('设置未保存','请检查存储状态。');return false}
+            }
+            if(!await save(dir,'extreme_mode',on?'1':'0')){this.info('设置未保存','请检查应用数据目录。');return false}
+            this.extreme=on
+            const ok=await smoothPolicy(dir,this.fps,cls,on)
+            await this.readStartup()
+            if(!ok){this.info('设置已保存','当前 GPU 策略未确认，请点刷新状态。');return false}
+            return true
         },
         async readStartup(){
             const s=await startup(this.dir)
+            this.extreme=(await load(this.dir,'extreme_mode'))==='1'
+            if(this.extreme && !this.gpuMax)this.gpuMax=await gpuCeiling(this.dir)
             this.persistent=!!s && s.active
             this.hasHook=!!s && s.match==='1/1'
             this.persistState=!s?'未知':s.active?(this.hasHook?'已开启':'本次开启'):'已关闭'
-            this.persistNote=!s?'无法核实开机入口':this.persistent?(this.hasHook?'桌面更换时自动补发':'整机重启后先打开本应用'):'点击开关更改启动设置'
+            this.persistNote=!s?'无法核实开机入口':!this.persistent?'开机不应用，保留已选设置':!this.hasHook?'缺少开机入口，请刷新':modelClass(this)==='C'?'开机恢复时会短暂显示恢复页':this.extreme?'开机恢复帧率和极致模式':'开机恢复已保存的设置' 
         },
         refresh(){return this.run('refresh',async()=>{await this.readSettings(); if(!this.dead&&this.visible)await this.recoverHold();await this.monitor()})},
         togglePersist(){return this.run('hold',async()=>{
             const next=!this.persistent
             if(next && this.retired){this.info('已停止适配',this.retired+' 不支持无感调帧。');return}
-            const ok=await setStartup(this.dir,next,this.fps)
+            if(next && modelClass(this)==='C' && this.autoClass!=='C'){this.info('无法注册开机恢复','当前固件不支持此恢复方式，手动切档仍可使用。');return}
+            const ok=await setStartup(this.dir,next,this.fps,modelClass(this))
             if(this.dead||!this.visible)return
             if(ok && next){this.savedFps=this.fps;this.appliedFps=this.fps}
             await this.readStartup()

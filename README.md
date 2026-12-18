@@ -1,16 +1,17 @@
 # 笔上调度 · PenScheduler
 
-有道词典笔 Falcon / miniapp 帧率工具。`main` 为已验收的 **1.0.8 正式主线**。项目原创代码使用 **GPL-3.0-or-later**；上游版权和第三方组件说明见 [NOTICE.md](NOTICE.md)。
+有道词典笔 Falcon / miniapp 帧率工具。1.0.9 使用同一个 AMR，发行日期为 2026-12-19。项目原创代码使用 **GPL-3.0-or-later**；上游版权和第三方组件说明见 [NOTICE.md](NOTICE.md)。
 
 ## 下载与安装
 
-前往 [Releases](https://github.com/VFearIE/PenScheduler/releases/latest)，下载 `PenScheduler-1.0.8.amr`，通过支持的 miniapp 安装器安装。附件 SHA256SUMS 用于校验下载。不要安装下划线版本的 CLI 中间包。
+从 [Releases](https://github.com/VFearIE/PenScheduler/releases/latest) 下载 `PenScheduler-1.0.9.amr`，通过支持的 miniapp 安装器安装。附件 SHA256SUMS 用于校验下载。不要安装下划线版本的 CLI 中间包。
 
 ## 功能
 
 - 60、48、45、30、20、10 六档目标帧率。
 - 点选立即反馈；后台 240ms 合并及 1.2 秒最小提交间隔，旧回执不覆盖新选择。
-- 用户开启保持后识别桌面进程更换，自动补发保存的档位。
+- “开机保持设置”统一恢复帧率和极致模式，支持旧脚本迁移与全新安装。
+- 两类动画测试、实时性能读数、可手选机型与 5 秒风险确认。
 - CPU、电池监控，横竖屏布局，详细适配诊断与双档负载比。
 - 大号红绿检测结论，不可用弹窗可直接上传运行日志。
 
@@ -18,7 +19,11 @@
 
 ## 机型
 
-已有有效日志覆盖 RK3562 Y02、Y02-1、Y07、Orange；Y16 仅有有限样本。实体回归以 X7 Pro 为主。X6P / `RK3562_Melon_V0` 仍待适配。X3S / `Cherry-3566_V0`、P5 / `Almond_V0` 停止帧率支持和分发。规则见 [distribution.json](distribution.json)。
+首次启动或从工具栏的“机型选择”进入。手选与检测结果不一致时，请核对风险提示。5 秒后可按红色“确认修改”。确认后优先使用手选策略，切换策略前停用原保持。应用保留原生参数检查，遇到不兼容的引擎会拒绝调节。
+
+- A 类包含 X7 Pro、Space X、X7、X7P 长续航，使用原厂调帧接口。
+- B 类包含 X6P、P6，集成 [56dz 的 X6P 适配](https://github.com/VFearIE/PenScheduler/pull/1)。运行时使用 fpsctl 模块，保持使用配置挂载，实际生效受固件加载时序影响。
+- C 类包含 P5、X3S。启用保持后，桌面启动时会短暂显示恢复页，读取档位后退出。P5 已验证原生档位读回，实际帧率与触控体验需单独测量。P6、X3S 仍需分机型验收。
 
 ## 社区 PR 与正式构建
 
@@ -44,3 +49,5 @@ sh build.sh
 正式版关于页、公开服务域名、IP 回退和客户端内置的协议签名参数保留。该参数在任何发行 AMR 中均可提取，不作为可靠的客户端身份凭据。GitHub Token、后台管理口令、SSH 私钥、用户原始日志、崩溃转储、个人账号和私人备注不入库。
 
 历史恢复情况见 [docs/HISTORY.md](docs/HISTORY.md)。维护者：VFearIE；欢迎通过 Issues 反馈。
+
+完整更新与实现路径见 [1.0.9 更新说明](docs/RELEASE-1.0.9.md)。

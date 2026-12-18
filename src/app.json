@@ -1,11 +1,14 @@
 {
   "pages": {
     "index": "pages/index/index.vue",
-    "about": "pages/about/about.vue"
+    "about": "pages/about/about.vue",
+    "restore": "pages/restore/restore.vue"
   },
   "options": {
     "style": {
-      "lessPaths": ["styles"]
+      "lessPaths": [
+        "styles"
+      ]
     }
   }
 }

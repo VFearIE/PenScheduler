@@ -9,10 +9,21 @@
     <div class="strip" :style="stripStyle">
       <div class="card" :style="cardStyle(0)">
         <div class="between"><text class="caption">工具</text><text class="small">旧日志 {{ logSizeText }}</text></div>
-        <div class="between"><div class="btn half" :style="tapSize" @click="askConfirm('clean')"><text class="label">清理日志</text></div><div class="btn half" :style="tapSize" @click="chooseLayout"><text class="label">布局 · {{ layoutLabel }}</text></div></div>
-        <div class="between"><div class="btn long" :style="tapSize" :class="busy === 'upload' ? 'press' : ''" @click="doUploadLog"><text class="label">上传运行日志</text></div><div class="btn third" :class="annLoading ? 'press' : ''" :style="tapSize" @click="announcement(false)"><text class="label">公告</text></div></div>
+        <div class="between">
+          <div class="btn half picker" @click="chooseLayout"><text class="label">屏幕方向</text><text class="pickerValue">{{ layoutLabel }}</text></div>
+          <div class="btn half picker" @click="chooseModel"><text class="label">机型选择</text><text class="pickerValue">{{ modelTitle }}</text></div>
+        </div>
+        <div class="between">
+          <div class="btn cleanBtn" :style="tapSize" @click="askConfirm('clean')"><text class="toolLabel">清理日志</text></div>
+          <div class="btn uploadBtn" :style="tapSize" :class="busy === 'upload' ? 'press' : ''" @click="doUploadLog"><text class="toolLabel">上传运行日志</text></div>
+          <div class="btn annBtn" :class="annLoading ? 'press' : ''" :style="tapSize" @click="announcement(false)"><text class="toolLabel">公告</text></div>
+        </div>
         <text class="note">{{ uploadText }}</text>
-        <div class="between"><div class="btn half neutral" :style="tapSize" @click="askConfirm('reboot')"><text class="label">重启</text></div><div class="btn half rose" :style="tapSize" @click="askConfirm('poweroff')"><text class="label red">关机</text></div></div>
+        <div class="between">
+          <div class="btn playLab" :style="tapSize" @click="openMotion"><text class="toolLabel">动画测试</text></div>
+          <div class="btn powerLab neutral" :style="tapSize" @click="askConfirm('reboot')"><text class="label">重启</text></div>
+          <div class="btn powerLab rose" :style="tapSize" @click="askConfirm('poweroff')"><text class="label red">关机</text></div>
+        </div>
       </div>
       <div class="card hero" :style="cardStyle(1)">
         <div class="between"><text class="caption sky">屏幕帧率</text><text class="small sky">{{ retired ? retired + ' 已停适配' : '目标档位' }}</text></div>
@@ -26,13 +37,16 @@
         <div class="chip test" :style="tapSize" @click="doCheckFpsCapability"><text class="chipLabel">检测可用性{{ checkBadge ? '   ·   ' + checkBadge : '' }}</text></div>
       </div>
       <div class="card" :style="cardStyle(2)">
-        <div class="between"><text class="caption">开机保持帧率</text><div class="row"><div class="led" :class="persistent ? 'green' : ''"></div><text class="small">{{ persistState }}</text></div></div>
-        <div class="feature" :class="persistent ? 'mint' : ''" @click="togglePersist">
-          <div class="between"><text class="featureTitle">{{ persistState === '未知' ? '状态未知' : (persistent ? '保持 ' + (selectedFps || savedFps || fps) + ' FPS' : '跟随系统') }}</text><div class="track" :class="persistent ? 'green' : ''"><div class="knob" :class="persistent ? 'slide' : ''"></div></div></div>
-          <text class="note">{{ persistState === '未知' ? '刷新后再试' : (persistent ? (hasHook ? '开机及桌面重载后恢复' : '本次开机内重载后恢复') : '仅在本次运行中调节') }}</text>
+        <div class="between"><text class="caption">开机保持设置</text><div class="row"><div class="led" :class="persistent ? 'green' : ''"></div><text class="small">{{ persistState }}</text></div></div>
+        <div class="settingLine" :class="persistent ? 'mint' : ''" @click="togglePersist">
+          <text class="settingText">开机自动应用</text><div class="track" :class="persistent ? 'green' : ''"><div class="knob" :class="persistent ? 'slide' : ''"></div></div>
+        </div>
+        <div class="settingLine" :class="extreme ? 'hotLine' : ''" @click="toggleExtreme">
+          <div><text class="settingText">极致模式</text><text class="settingHint">{{ extreme ? (gpuMax ? 'GPU 上限 '+gpuMax+' MHz' : '接口暂不可用') : '滑动更流畅 · 更耗电' }}</text></div>
+          <div class="track" :class="extreme ? 'hotToggle' : ''"><div class="knob" :class="extreme ? 'slide' : ''"></div></div>
         </div>
         <div class="between"><div class="btn half" :style="tapSize" :class="flash === 'refresh' ? 'press' : ''" @click="refresh"><text class="label">刷新状态</text></div><div class="btn half rose" :style="tapSize" @click="askConfirm('reset')"><text class="label red">全部还原</text></div></div>
-        <text class="small">{{ persistNote }}</text>
+        <text class="settingHint">{{ persistNote }}</text>
       </div>
       <div class="card" :style="cardStyle(3)">
         <div class="between"><text class="caption">状态监控</text><text class="small">{{ cores.length ? '每 2 秒刷新' : '等待读数' }}</text></div>
@@ -43,6 +57,10 @@
         <div class="between"><div v-for="m in metrics" :key="m.k" class="stat"><text class="small">{{ m.t }}</text><text class="num">{{ battery[m.k] }}{{ m.u }}</text></div></div>
       </div>
       <div class="card about" :style="cardStyle(4)">
+        <div class="thanks" :style="aboutStyle('thanks')">
+            <text class="thanksTitle">特别鸣谢</text>
+            <text class="thanksName">X6P 适配 - 56dz</text>
+        </div>
         <div class="aboutWrap">
             <div class="aboutRow">
                 <div class="aboutIcon" :style="aboutStyle('aboutIcon')">
@@ -63,20 +81,83 @@
                     <text class="metaValue" :style="aboutStyle('metaValue')">{{ release }}</text>
                 </div>
             </div>
-            <text class="aboutContact" :style="aboutStyle('aboutContact')">联系我：676767767.xyz</text>
+            <text class="aboutContact">联系我：676767767.xyz</text>
+            <text class="aboutRepo" :style="{fontSize: sw < 270 ? '11px' : '12px'}">开源地址：github.com/VFearIE/PenScheduler</text>
         </div>
       </div>
     </div>
   </scroller>
-  <div class="mask" v-if="modal" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
+  <div v-if="modal === 'scene'" class="sceneRoot" :style="pageStyle">
+    <div v-if="sceneShown" class="sceneSurface" :style="pageStyle">
+      <scroller class="sceneList" :style="{width:sceneW+'px',height:sh+'px'}" scroll-direction="vertical" show-scrollbar="false">
+        <div class="sceneColumn" :class="sceneSpring ? 'sceneStep' : ''" :style="{width:sceneW+'px',transform:'translateY('+sceneY+'px)'}">
+          <div v-for="i in 28" :key="i" class="sceneCell" :style="{width:(sceneW-20)+'px'}">
+            <div class="sceneAvatar"><text class="sceneNum">{{i}}</text></div>
+            <div :style="{width:(sceneW-88)+'px'}"><text class="sceneTitle">词汇复习 · 今天的例句 {{i}}</text><text class="sceneBody">Watch the moving text. 观察滑动的文字和图片边缘，检查滚动时有无停顿。</text></div>
+          </div>
+        </div>
+      </scroller>
+      <div class="sceneSide" :style="sceneCardStyle">
+        <div v-for="n in 5" :key="n" class="sceneCard" :style="{height:sceneH+'px'}"><text class="sceneTitle">原厂界面</text></div>
+      </div>
+    </div>
+    <div class="sceneBar" :style="{width:sw+'px'}">
+      <div class="motionBack" @click="closeMotion"><text class="motionArrow">&lt;</text></div>
+      <text v-if="sw>=650" class="sceneReadout">{{ motionRates }}　{{ motionStats }}</text>
+      <div class="sceneReplay" @click="playScene"><text class="label">重播</text></div>
+    </div>
+  </div>
+  <div v-if="modal === 'motion'" class="motionLab" :style="pageStyle" @touchmove.stop="noop">
+    <div class="between motionHead">
+      <div class="row"><div class="motionBack" @click="closeMotion"><text class="motionArrow">&lt;</text></div><text class="motionTitle">动画测试</text></div>
+      <text v-if="sw >= 650" class="motionMeta">{{ motionRates }}</text>
+      <text v-if="sw >= 650" class="motionMeta">{{ motionStats }}</text>
+      <text v-if="sw < 650" class="motionMeta">{{ fps }} 档</text>
+    </div>
+    <div v-if="sw < 650" class="motionInfo"><text class="motionMicro">{{ motionStats }}</text><text class="motionMicro">{{ motionRates }}</text></div>
+    <div class="motionLane" :style="motionLaneStyle"><div v-if="motionShown && motionMode !== 2" class="motionCar motionBlue" :style="{width:pxMotion,transform:'translateX('+motionX+'px)'}"></div></div>
+    <div class="motionLane secondLane" :style="motionLaneStyle"><div v-if="motionShown && motionMode !== 1" class="motionCar motionGreen" :style="{width:pxMotion,marginLeft:motionY+'px'}"></div></div>
+    <div class="motionFoot" :style="{flexDirection:sw>=440?'row':'column',height:sw>=440?'42px':'74px'}">
+      <div class="row"><text class="blueLegend">蓝 · 目标 {{ fps }} FPS</text><text class="greenLegend">绿 · 参考 30 FPS</text></div>
+      <text v-if="sw >= 790" class="motionTip">同速往返 · 实际显示以设备为准</text>
+      <div class="between" :style="{width:sw>=650?'270px':(sw>=440?'202px':(sw-16)+'px')}">
+        <div class="btn third labMode" @click="switchMotion"><text class="motionMeta">{{ motionMode === 0 ? '双轨' : (motionMode === 1 ? '仅蓝块' : '仅绿块') }}</text></div>
+        <div class="btn third primary" @click="playMotion"><text class="white">重播</text></div>
+        <div class="btn third" @click="closeMotion"><text class="label">返回</text></div>
+      </div>
+    </div>
+  </div>
+  <div class="mask" v-if="modal && modal !== 'motion' && modal !== 'scene'" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
     <div class="sheet" :style="sheetStyle" :class="entered ? 'entered' : ''">
       <div v-if="modal === 'result'" class="verdict" :class="checkState === 'yes' ? 'verdictYes' : (checkState === 'no' ? 'verdictNo' : 'verdictUnknown')">
         <text class="verdictText" :style="{fontSize: sw < 280 ? '19px' : '23px'}">{{ title }}</text>
       </div>
       <div v-if="modal !== 'result'" class="between"><text class="title">{{ title }}</text><text v-if="modal === 'ann'" class="badge" :class="annIsNew ? 'green' : ''">{{ annIsNew ? '有更新' : '已阅读' }}</text></div>
       <scroller class="body" :style="bodyStyle" scroll-direction="vertical" show-scrollbar="true">
+        <div v-if="modal === 'modelRisk'">
+          <text class="riskPair">自动识别：{{ autoClass === '未知' ? '未知' : autoClass+' 类' }}　手动选择：{{ pendingModel }} 类</text>
+          <text class="desc">{{ message }}</text>
+        </div>
+        <div v-if="modal === 'motionMenu'">
+          <div class="choice" @click="launchMotion('scene')"><text class="label">实用场景动画测试</text><text class="small">图文滚动、卡片滑动和回弹</text></div>
+          <div class="choice" @click="launchMotion('motion')"><text class="label">滑块型动画测试</text><text class="small">蓝绿滑块同速对照</text></div>
+        </div>
         <div v-if="modal === 'layout'">
           <div v-for="m in layouts" :key="m.id" class="choice" :class="layoutMode === m.id ? 'currentChoice' : ''" @click="setLayoutMode(m.id)"><text class="label">{{ m.name }}</text><text class="small">{{ m.tip }}</text></div>
+        </div>
+        <div v-if="modal === 'model'">
+          <div class="choice" :style="modelChoiceStyle" :class="modelMode === 'auto' ? 'currentChoice' : ''" @click="setModel('auto')">
+            <text class="label">自动选择（{{ autoClass === '未知' ? '未知' : autoClass + '类' }}）</text>
+          </div>
+          <div class="choice" :style="modelChoiceStyle" :class="modelMode === 'A' ? 'currentChoice' : ''" @click="setModel('A')">
+            <text class="label">A类 · 代表机型：X7 Pro、Space X、X7、X7P长续航</text><text class="modelHint">适用于常规 RK3562 平台的设备，通常为较新推出的机型</text>
+          </div>
+          <div class="choice" :style="modelChoiceStyle" :class="modelMode === 'B' ? 'currentChoice' : ''" @click="setModel('B')">
+            <text class="label">B类 · 代表机型：X6P、P6</text><text class="modelHint">适用于较早推出的 RK3562 机型，平台为 Melon、Olive</text>
+          </div>
+          <div class="choice" :style="modelChoiceStyle" :class="modelMode === 'C' ? 'currentChoice' : ''" @click="setModel('C')">
+            <text class="label">C类 · 代表机型：P5、X3S</text><text class="modelHint">适用于采用 RK3566 方案的特殊机型或低端机型</text>
+          </div>
         </div>
         <div v-if="modal === 'ann'"><text class="small">{{ annLoading ? '正在刷新…' : annTime }}</text><text class="desc">{{ annText || '暂无公告' }}</text><text v-if="annError" class="note red">{{ annError }}</text></div>
         <div v-if="modal === 'note'"><text class="note">发送机型、固件、渲染引擎、系统状态和帧率诊断。请勿填写个人信息。</text><div class="input" @click="openSupplementIME"><text class="label">{{ suppText || '点击补充说明（选填）' }}</text></div><text class="small">{{ suppText.length }} / 200  {{ imeHint }}</text></div>
@@ -84,6 +165,12 @@
         <text v-if="modal === 'confirm' || modal === 'info' || modal === 'wait'" class="desc">{{ message }}</text>
         <div v-if="modal === 'wait'" class="progress"><div class="progressBar" :style="{width: stage}"></div></div>
       </scroller>
+      <div v-if="modal === 'motionMenu'" class="btn" @click="dismiss"><text class="label">返回</text></div>
+      <div v-if="modal === 'modelRisk'" class="between">
+        <div class="btn half" @click="cancelModelWarning"><text class="label">取消</text></div>
+        <div v-if="riskLeft > 0" class="btn half riskWait"><text class="riskText">确认修改（{{ riskLeft }}s）</text></div>
+        <div v-else class="btn half danger" @click="confirmModel"><text class="white">确认修改</text></div>
+      </div>
       <div v-if="modal === 'confirm'" class="between"><div class="btn half" @click="dismiss"><text class="label">取消</text></div><div class="btn half danger" @click="runConfirmed"><text class="white">确认</text></div></div>
       <div v-if="modal === 'ann'" class="between"><div class="btn half" :class="annLoading ? 'press' : ''" @click="announcement(false)"><text class="label">刷新公告</text></div><div class="btn half primary" @click="closeAnnouncement"><text class="white">我已阅读</text></div></div>
       <div v-if="modal === 'note'" class="between"><div class="btn half" @click="finishNote(false)"><text class="label">取消</text></div><div class="btn half primary" @click="finishNote(true)"><text class="white">确定上传</text></div></div>

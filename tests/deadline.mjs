@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
 const read=p=>fs.readFileSync(p,'utf8')
-const code=['core','startup','page','actions','network','lifecycle'].map(n=>read('view/'+n+'.js')).join('\n').replace(/^import .+$/gm,'').replace('export default','this.page=').replace('__VERSION__','1.0.8')
+const code=['core','startup','page','actions','network','lifecycle'].map(n=>read('view/'+n+'.js')).join('\n').replace(/^import .+$/gm,'').replace('export default','this.page=').replace('__VERSION__','1.0.9')
 const lib=await import('data:text/javascript;base64,'+Buffer.from(read('src/lib/report.js')).toString('base64'))
 const hang=()=>new Promise(()=>{})
 async function test(which){

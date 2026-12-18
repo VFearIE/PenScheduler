@@ -1,13 +1,23 @@
 {
-  "version": "1.0.8",
-  "exclude": {
-    "Cherry-3566_V0": "X3S",
-    "RK3566_Cherry_V0": "X3S (legacy alias)",
-    "Almond_V0": "P5"
+  "version": "1.0.9",
+  "artifact": "PenScheduler-1.0.9.amr",
+  "published": false,
+  "models": {
+    "A": [
+      "X7 Pro",
+      "Space X",
+      "X7",
+      "X7P长续航"
+    ],
+    "B": [
+      "X6P",
+      "P6"
+    ],
+    "C": [
+      "P5",
+      "X3S"
+    ]
   },
-  "research_only": {
-    "RK3562_Melon_V0": "X6P"
-  },
-  "other": "preserve existing scope",
-  "published": false
+  "exclude": {},
+  "other": "preserve existing scope"
 }

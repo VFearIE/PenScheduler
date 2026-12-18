@@ -2,28 +2,26 @@
             const dir=this.dir, epoch=this.session
             const live=()=>this.visible && !this.dead && epoch===this.session && this.persistent
             if(!dir||!live()||this.retired||!LEVELS.includes(this.savedFps))return
-            const status=await inspectHold(dir)
+            const cls=modelClass(this)
+            if(this.modal==='model'||this.modal==='modelRisk')return
+            const status=await inspectHold(dir,cls)
             if(!live())return
-            if(status==='LIVE'){this.appliedFps=this.savedFps;return}
-            if(status==='WAIT'){this.persistNote='等待桌面恢复确认';return}
+            if(status==='LIVE' && this.hasHook && (this.extreme || (cls==='C' && (probeNativeFps()||{}).fps===this.savedFps)))await smoothPolicy(dir,this.savedFps,cls,this.extreme)
             if(status==='UNKNOWN'){this.persistNote='未识别保持脚本，原文件已保留';return}
-            const ok=await setLevel(this.savedFps)
+            if(status==='LIVE' && cls!=='B' && this.hasHook && (cls!=='C'||(probeNativeFps()||{}).fps===this.savedFps)){this.appliedFps=this.savedFps;return}
+            if(status==='WAIT' && cls!=='B' && this.hasHook){this.persistNote='等待桌面恢复确认';return}
+            const ok=await setStartup(dir,true,this.savedFps,cls)
             if(!live())return
-            if(!ok){this.persistNote='未收到恢复确认，点刷新重试';return}
-            this.appliedFps=this.savedFps
-            if(status==='LEGACY' && !await installHold(dir,true)){
-                this.persistNote='原保持脚本已保留，仅前台恢复';return
-            }
-            if(!live())return
-            if(!await startHold(dir,true)){this.persistNote='本次已请求，仅前台恢复';return}
-            if(live())this.persistNote=this.hasHook?'重载后自动恢复已开启':'整机重启后先打开本应用'
+            await this.readStartup()
+            if(ok)this.appliedFps=this.savedFps
+            else this.persistNote='未收到恢复确认，点刷新重试'
         },
         // selectedFps 只受用户点选和最新请求结算控制。fps 是最后获确认的档位。
         async apply(f,revision=this.pickRevision){
             const epoch=this.session
             const live=()=>epoch===this.session && !this.dead && this.visible
             if(!live()||!LEVELS.includes(f))return false
-            const ok=await setLevel(f)
+            const ok=await setLevel(f,modelClass(this))
             if(!live()){this.appliedFps=0;return false}
             if(!ok){
                 if(revision===this.pickRevision)this.info('档位未更改',UNAVAILABLE)
@@ -31,10 +29,15 @@
             }
             this.appliedFps=f;this.fps=f
             if(revision!==this.pickRevision)return false
-            if(this.savedFps===f)return true
-            const saved=await save(this.dir,'target_fps',String(f))
+            const saved=this.savedFps===f || await save(this.dir,'target_fps',String(f))
             if(!live())return false
             if(saved)this.savedFps=f
+            if(saved && revision===this.pickRevision && (this.extreme||modelClass(this)==='C'))await smoothPolicy(this.dir,f,modelClass(this),this.extreme)
+            if(saved && this.persistent && modelClass(this)==='B' && !await syncCfgMount(this.dir,f)){
+                this.appliedFps=0
+                if(live() && revision===this.pickRevision)this.info('保持未更新','当前帧率已调整，重启配置未确认。请点刷新重试。')
+                return false
+            }
             if(revision!==this.pickRevision)return false
             if(!saved)this.info('档位未保存','接口已接受本次请求，重新打开后可能显示先前的档位。')
             return saved
@@ -84,6 +87,10 @@
         },
         stopDrive(){clearInterval(this._drive);this._drive=null;this.driveOn=false;this.driveFlip=false},
         async measure(retry,deadline=0){
+            if(nativeClass(modelClass(this)) && !probeNativeFps()){
+                this.restoreError=false
+                return {ok:false,err:'native_probe_failed'}
+            }
             const epoch=this.session, original=this.fps
             let expired=false,limit
             const live=()=>!expired && this.visible && !this.dead && epoch===this.session
@@ -92,14 +99,14 @@
             let pending=null, restoring=null
             const restore=()=>{
                 if(!changed) return Promise.resolve(true)
-                if(!restoring) restoring=Promise.resolve(pending).then(()=>setLevel(original))
+                if(!restoring) restoring=Promise.resolve(pending).then(()=>setLevel(original,modelClass(this)))
                 return restoring
             }
             this._restore=restore
             const change=async f=>{
                 if(!live()) return null
                 changed=true; this.stage=f===10?'28%':'64%'
-                pending=setLevel(f)
+                pending=setLevel(f,modelClass(this))
                 const ok=await pending
                 return live()?ok:null
             }
@@ -157,17 +164,19 @@
         })},
         askConfirm(action){
             if(!this.available()||!Object.prototype.hasOwnProperty.call(CONFIRM,action)) return
-            this.action=action;this.show('confirm',CONFIRM[action][0],CONFIRM[action][1])
+            const tip=action==='extreme' && this._p5 && modelClass(this)==='C' ? 'P5 普通 60 档已用 600 MHz。开启后其他档位也会优先保持 GPU 高频，让滚动和切页更流畅。帧率上限仍按所选档位。耗电和发热会增加，息屏或过热时降频。开机恢复由总开关控制。' : CONFIRM[action][1]
+            this.action=action;this.show('confirm',CONFIRM[action][0],tip)
         },
         runConfirmed(){
             if(this.modal!=='confirm'||this.busy) return
             const action=this.action;this.dismiss()
             return this.run(action,async()=>{
-                if(action==='reset'){
-                    const ok=await setStartup(this.dir,false,this.fps)
+                if(action==='extreme'){await this.updateExtreme(true)}else if(action==='reset'){
+                    if(this.extreme && !await this.updateExtreme(false))return
+                    const ok=await setStartup(this.dir,false,this.fps,modelClass(this))
                     await this.readStartup()
-                    if(!ok){this.info('还原未完成','无法确认开机保持已关闭。');return}
-                    if(await this.apply(30)) this.info('设置已还原','开机保持已关闭，已请求 30 FPS。')
+                    if(!ok){this.info('还原未完成','无法确认开机保持设置已关闭。');return}
+                    if(await this.apply(30)) this.info('设置已还原','开机保持设置已关闭，已请求 30 FPS。')
                 } else if(action==='clean'){
                     const before=await logKB()
                     const ok=before!==null && await sh(LOG_FILES+'rm -f "$f" || exit 1; done; echo DONE')==='DONE'

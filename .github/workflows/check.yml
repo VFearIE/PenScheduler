@@ -30,6 +30,12 @@ jobs:
           QJSC_PATH="$PWD/.build/quickjs/qjsc" python3 tools/prepare_cli.py
       - name: Regression tests
         run: |
+          node tests/scene109.cjs
+          node tests/model-confirm.cjs
+          node tests/fpsctl.mjs
+          node tests/migrate109.cjs
+          python3 -B tests/gpu109.py
+          python3 -B tests/restore-c.py
           node tests/race.cjs
           node tests/profiles.mjs
           python3 -B tests/hold.py
@@ -74,4 +80,9 @@ jobs:
         run: |
           test "$TAG" = "v$VERSION"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "笔上调度 $VERSION" --generate-notes
-          gh release upload "$TAG" dist/* --clobber
+          # Preserve an already attached, device-accepted package.
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "PenScheduler-$VERSION.amr"; then
+            echo "Release already contains its accepted AMR; CI artifact remains available."
+          else
+            gh release upload "$TAG" dist/*
+          fi
