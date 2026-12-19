@@ -170,7 +170,7 @@ done`)
     return result==='LIVE'
 }
 const HOLD_SOURCE=/*HOLD_SOURCE*/null
-function startupText(dir,cls='A'){return HOLD_SOURCE.replace('__DIR__',dir).replace('__CLASS__',cls==='B'?'B':cls==='C'?'C':'A')}
+function startupText(dir,cls='A'){return HOLD_SOURCE.replace('__DIR__',dir).replace('__CLASS__',cls==='B'?'B':cls==='C'?'C':cls==='S'?'S':'A')}
 async function installHold(dir,upgrade,cls='A'){
     const path=dir+'/boot.sh',tmp=path+'.new.'+Date.now()
     const script=startupText(dir,cls)
@@ -262,16 +262,17 @@ async function setStartup(dir,on,fps,cls='A'){
         const cleared=cls!=='B'|| await clearCfgMount(dir)
         return stopped && removed && cleared
     }
+    if(nativeSafety().blocked && await load(dir,'silent_mode')==='1')cls='S'
     if(!LEVELS.includes(fps))return false
-    if(nativeSafety().blocked || (nativeClass(cls) && (!nativeSafety().allowed || nativeSafety().cls!==cls)))return false
+    if(cls!=='S' && (nativeSafety().blocked || (nativeClass(cls) && (!nativeSafety().allowed || nativeSafety().cls!==cls))))return false
     if(cls==='C' && !nativeSafety().override && !/^(Almond_V0|Cherry-3566_V0|RK3566_Cherry_V0)$/.test(await sh('get_pcba_version 2>/dev/null | head -1')))return false
     if(await sh('command -v flock >/dev/null && command -v setsid >/dev/null && echo TOOLS')!=='TOOLS')return false
-    if(!await setLevel(fps,cls)||!await save(dir,'target_fps',String(fps)))return false
+    if(cls!=='S' && (!await setLevel(fps,cls)||!await save(dir,'target_fps',String(fps))))return false
     if(cls==='B' && !await syncCfgMount(dir,fps))return false
     const installed=state.active ? await migrateHold(dir,cls) : await installHold(dir,false,cls)
     if(installed && await startHold(dir,true,cls) && (state.match==='1/1'||await editHook(state.hook,dir,true))){
         const confirmed=await startup(dir)
-        if(confirmed && confirmed.match==='1/1' && confirmed.active){await smoothPolicy(dir,fps,cls);return true}
+        if(confirmed && confirmed.match==='1/1' && confirmed.active){if(cls!=='S')await smoothPolicy(dir,fps,cls);return true}
     }
     if(!state.active){
         if(installed)await disableHold(dir)

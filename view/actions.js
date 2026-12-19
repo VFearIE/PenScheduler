@@ -3,7 +3,11 @@
             const live=()=>this.visible && !this.dead && epoch===this.session && this.persistent
             if(!dir||!live()||this.retired||!LEVELS.includes(this.savedFps))return
             const cls=modelClass(this)
-            if(nativeSafety().blocked || (nativeClass(cls) && !nativeSafety().allowed)){this.persistNote='当前固件暂不自动恢复，可上传诊断';return}
+            if(nativeSafety().blocked || (nativeClass(cls) && !nativeSafety().allowed)){
+                if(this.silent){const ok=await setStartup(dir,true,this.savedFps||this.fps,cls);if(live()){await this.readStartup();if(!ok)this.persistNote='无声开机保持尚未确认'}}
+                else this.persistNote='当前固件暂不自动恢复，可上传诊断'
+                return
+            }
             if(this.modal==='model'||this.modal==='modelRisk')return
             const status=await inspectHold(dir,cls)
             if(!live())return
@@ -183,6 +187,7 @@
             const action=this.action;this.dismiss()
             return this.run(action,async()=>{
                 if(action==='extreme'){await this.updateExtreme(true)}else if(action==='reset'){
+                    if(this.silent){const r=await speakerRun(this.dir,'restore');if(!r.ok||!await save(this.dir,'silent_mode','0')){this.info('还原未完成','无法确认无声模式已关闭。');return}this.silent=false}
                     if(this.extreme && !await this.updateExtreme(false))return
                     const ok=await setStartup(this.dir,false,this.fps,modelClass(this))
                     await this.readStartup()

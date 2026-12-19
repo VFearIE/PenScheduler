@@ -14,7 +14,7 @@ const melon = 'e0f4427dcb628ff5b775b30e9edfda91'
 function harness(){
   const calls={shell:[],load:0,probe:0,set:[]}
   let reply=`FALCON=${p5}\nMODULE=verified`, fps=30, probeOk=true
-  const env={console,aboutIconImg:'',require(name){
+  const env={console,aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',require(name){
     if(name==='bridge')return {Shell:{execAsync:async cmd=>{calls.shell.push(cmd);return {output:typeof reply==='function'?await reply(cmd):reply}}}}
     assert.equal(name,'fpsctl');calls.load++
     return {probe(){calls.probe++;return JSON.stringify({ok:probeOk,fps,intervalMs:Math.floor(1000/fps),hasGetter:true})},setFps(f){calls.set.push(f);fps=f;return JSON.stringify({ok:true,fps:f})}}

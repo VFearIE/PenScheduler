@@ -1,8 +1,8 @@
-<template><div class="restore"><text class="status">正在恢复帧率…</text></div></template>
+<template><div class="restore"><image class="restoreIcon" :src="icon"></image><div class="restoreWords"><text class="restoreTitle">笔上调度已经介入</text><text class="restoreSubtitle">正在恢复您的帧率…</text></div></div></template>
 <script>
 // A short-lived page is supported on stock firmware without persistent service privileges.
 export default {
- data(){return {}},
+ data(){return {icon:(typeof $workspace==='string'?$workspace.replace(/\/+$/,'')+'/':'')+'app_icon.png'}},
  async mounted(){
     const dir=typeof $dataDir==='string'?$dataDir.replace(/\/{2,}/g,'/').replace(/\/$/,''):''
     const shell=async cmd=>String((await require('bridge').Shell.execAsync(cmd)).output||'').trim()
@@ -63,6 +63,9 @@ printf '%s %s %s %s %s\\n' "$stamp" "$target" ${Number(after.intervalMs)} ${Numb
 }
 </script>
 <style lang="less" scoped>
-.restore {width:100%; height:100%; align-items:center; justify-content:center; background-color:#edf2f9;}
-.status {font-size:15px;color:#254d89;}
+.restore {width:100%;height:100%;flex-direction:row;align-items:center;justify-content:center;background-color:#edf2f9;padding:20px;}
+.restoreIcon {width:156px;height:156px;border-radius:34px;margin-right:30px;flex-shrink:0;}
+.restoreWords {justify-content:center;}
+.restoreTitle {font-size:32px;font-weight:bold;color:#17355a;margin-bottom:16px;}
+.restoreSubtitle {font-size:28px;font-weight:bold;color:#315da8;}
 </style>

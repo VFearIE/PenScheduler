@@ -233,12 +233,13 @@
 
 .assistRoot {position:fixed;left:0px;top:0px;background-color:#f0f4fb;}
 .assistHead {height:48px;flex-shrink:0;flex-direction:row;align-items:center;}
-.assistBody {align-self:center;align-items:center;margin-top:auto;margin-bottom:auto;flex-shrink:0;}
+.assistBody {align-self:center;align-items:center;margin-top:12px;margin-bottom:20px;flex-shrink:0;}
 .assistDetails {align-items:center;margin:10px;flex-shrink:0;}
 .assistCaption {font-size:17px;font-weight:bold;color:#526681;margin-bottom:2px;}
 .assistCode {color:#17355a;font-weight:bold;text-align:center;}
 .assistStatus {font-size:16px;color:#198471;margin-top:6px;}
-.assistControl {width:100%;max-width:430px;flex:1;padding:12px;}
+.assistControl {width:100%;max-width:430px;padding:12px;flex-shrink:0;}
+.assistScrollContent {width:100%;flex-shrink:0;}
 .assistDuration {width:100%;flex-shrink:0;}
 .assistTime {font-size:18px;font-weight:bold;color:#17355a;margin-bottom:10px;}
 .assistMeter {height:10px;width:100%;background-color:#dbe6f5;border-radius:5px;margin-bottom:6px;flex-shrink:0;}
@@ -246,10 +247,27 @@
 .assistActions {align-items:center;flex-shrink:0;margin-top:8px;}
 .assistButton {min-height:46px;margin-top:8px;border-radius:15px;flex-shrink:0;}
 .assistFeedback {font-size:12px;color:#315da8;margin-top:8px;lines:2;}
-.assistCompact .assistCaption {font-size:12px;}
-.assistCompact .assistStatus {font-size:12px;margin-top:0px;}
-.assistCompact .assistTime {font-size:14px;margin-bottom:3px;}
-.assistCompact .assistMeter {height:6px;margin-bottom:2px;}
-.assistCompact .assistFill {height:6px;}
-.assistCompact .assistActions {margin-top:0px;}
-.assistCompact .assistButton {margin-top:4px;}
+.assistCaptionCompact {font-size:12px;}
+.assistStatusCompact {font-size:12px;margin-top:0px;}
+.assistTimeCompact {font-size:14px;margin-bottom:3px;}
+.assistMeterCompact {height:6px;margin-bottom:2px;}
+.assistFillCompact {height:6px;}
+.assistActionsCompact {margin-top:0px;}
+.assistButtonCompact {margin-top:4px;}
+
+/* 此部分等待6.3Astra进行美化UI，我是6.1Sol，审美能力尚且不足 */
+.silentCard {align-items:center;padding:10px 8px;}
+.silentVisual {flex-shrink:0;position:relative;}
+.speakerImage {width:100%;height:100%;}
+.speakerSlashTrack {position:absolute;left:14%;top:14%;width:102%;height:5px;transform:rotate(45deg);transform-origin:0% 50%;}
+.speakerSlash {height:5px;flex-shrink:0;border-radius:3px;background-color:#ff303e;transition-property:width;transition-duration:280ms;transition-timing-function:ease-out;}
+.silentSwitch {width:94px;height:36px;border-radius:18px;background-color:#45699e;flex-direction:row;align-items:center;padding-left:4px;padding-right:7px;transition-property:background-color;transition-duration:180ms;}
+.silentSwitchOn {background-color:#ffd54a;}
+.silentSwitchKnob {width:28px;height:28px;border-radius:14px;background-color:#ffffff;flex-shrink:0;transition-property:transform;transition-duration:180ms;}
+.silentSwitchKnobOn {transform:translateX(56px);}
+.silentSwitchText {color:#ffffff;font-size:13px;font-weight:bold;margin-left:9px;}
+.silentSwitchTextOn {color:#42370c;transform:translateX(-26px);}
+.silentInfoLink {color:#dceaff;font-size:11px;min-height:22px;padding-top:5px;}
+.silentWarning {font-size:13px;line-height:19px;color:#ad3c34;margin-top:10px;}
+.silentWaiting {background-color:#8597ac;}
+.silentReadout {flex-shrink:0;}

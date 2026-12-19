@@ -9,6 +9,10 @@ if [ ! -f "${ASSIST_STAGE:-.build/assist}/assist-device" ]; then
         python3 tools/assist_build.py --out "${ASSIST_STAGE:-.build/assist}"
     fi
 fi
+python3 tools/speaker_build.py
+cp .build/speaker/speaker-route assets/speaker-route
+cp view/speaker-control.sh assets/speaker-control.sh
+cp .build/speaker/libjsapi_speaker_control.so src/libs/arm64/libjsapi_speaker_control.so
 node tests/page.cjs
 node tests/report.mjs
 python3 tools/assemble.py

@@ -1,8 +1,10 @@
 import aboutIconImg from '../../../images/about_icon.png'
+import speakerMutedImg from '../../../images/speaker-muted.png'
+import speakerOpenImg from '../../../images/speaker-open.png'
 import { collectInfo, hmacSha256, toHex, utf8, probeFps } from '../../lib/report.js'
 
 const APP_VERSION = '__VERSION__'
-const RELEASE = '2026-12-20'
+const RELEASE = '2026-12-21'
 const LEVELS = [60,48,45,30,20,10]
 const HINT = '上传前可补充说明或取消'
 const UNAVAILABLE = '设备未接受调帧请求。可以在工具中上传诊断信息。'
@@ -16,7 +18,7 @@ const CONFIRM = {
     reboot:['重启设备？','未保存的内容可能丢失。确认后立即重启。'],
     poweroff:['关闭设备？','确认后立即关机，需按电源键重新开机。'],
     extreme:['开启极致模式？','让列表滚动、切页和高帧动画更流畅，减少掉帧。亮屏时请求 GPU 最高可用频率，耗电和发热会增加。息屏或过热时暂时降频。重启后是否应用由总开关控制。'],
-    reset:['还原运行设置？','关闭开机保持设置和极致模式，恢复 30 FPS。保留机型、布局和公告记录。']
+    reset:['还原运行设置？','关闭开机保持设置和极致模式，恢复 30 FPS，并关闭无声模式。恢复扬声器后可能发出声音。保留机型、布局和公告记录。']
 }
 
 // Bridge 的绑定依赖页面作用域。空输出不表示成功。
@@ -35,7 +37,7 @@ function dataPath() {
 }
 function quote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'" }
 async function save(dir, file, text) {
-    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','upload.json'].includes(file)) return false
+    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','upload.json'].includes(file)) return false
     const path = dir + '/' + file
     const tmp = path + '.new.' + Date.now()
     return await sh('umask 077; mkdir -p '+dir+' && [ ! -d '+path+' ] && (set -C; printf %s ' + quote(text) + ' > ' + tmp + ') && mv -f ' + tmp + ' ' + path + ' && echo SAVED') === 'SAVED'
@@ -72,6 +74,9 @@ const NATIVE_FALCON_MD5 = {
 // installer rewrites SONAME/dynstr; whole-file MD5 cannot identify installed libs.
 const FPSCTL_CODE_MD5 = '58405d5e55a0c65bd5d59cbf36c58736'
 const NATIVE_UNSUPPORTED = '当前固件的原生调帧布局尚未验证，已停用调帧和自动恢复以保护桌面。可上传诊断信息；X3S 尚无本版实机验证。'
+const SILENT_UNSUPPORTED = '未找到已适配且唯一可控的板载扬声器线路，未更改设备音频状态。'
+const SILENT_WARNING = '无声模式会禁用词典笔的板载扬声器：即使误触把音量调高，也不会从扬声器放出声音；蓝牙和有线耳机链路仍按原系统输出，只处理板载扬声器。开启后设置会永久保存，并可随开机保持设置自动恢复。'
+const SILENT_WARNING_RED = '仍然存在部分未经测试的设备，在用于正式场景前，强烈建议您确认该功能是否能够正常工作，以免造成不必要的损失'
 let _nativeSafety = {ready:false,allowed:false,blocked:true,cls:'未知',board:'',falconMd5:'',reason:'uninitialized',message:'尚未完成设备与引擎身份检查。'}
 let _nativeEpoch = 0
 let _automaticNativeSafety = null

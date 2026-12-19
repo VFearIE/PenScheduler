@@ -1,9 +1,9 @@
 <template>
 <div class="page" :style="pageStyle">
   <div class="bar" :style="barStyle">
-    <div class="row"><div class="brand"><div class="stroke short"></div><div class="stroke tall"></div><div class="stroke mid"></div></div><text class="name">笔上调度</text></div>
-    <text v-if="sw > 420" class="hint">{{ isPortraitV ? '上下滑动浏览' : '左右滑动浏览' }}</text>
-    <div class="row"><text class="readout">{{ sw > 375 ? '帧率档位  ' : '' }}{{ selectedFps || fps }} FPS</text><div class="divider"></div><div class="battery"><div class="fill" :style="chargeStyle"></div></div><text class="readout"> {{ battery.capacity }}%</text></div>
+    <div class="row" :style="{display:sw<390?'none':'flex'}"><div class="brand"><div class="stroke short"></div><div class="stroke tall"></div><div class="stroke mid"></div></div><text class="name">笔上调度</text></div>
+    <text v-if="sw > 760" class="hint">{{ isPortraitV ? '上下滑动浏览' : '左右滑动浏览' }}</text>
+    <div class="row"><text class="readout silentReadout">无声模式:{{ silent ? '启用' : '关闭' }}</text><div class="divider"></div><text class="readout">{{ sw > 375 ? '帧率档位  ' : '' }}{{ selectedFps || fps }} FPS</text><div class="divider"></div><div class="battery"><div class="fill" :style="chargeStyle"></div></div><text class="readout"> {{ battery.capacity }}%</text></div>
   </div>
   <scroller class="rail" :style="railStyle" :scroll-direction="isPortraitV ? 'vertical' : 'horizontal'" :scrollable="!modal" show-scrollbar="false">
     <div class="strip" :style="stripStyle">
@@ -24,6 +24,19 @@
           <div class="btn powerLab neutral" :style="tapSize" @click="askConfirm('reboot')"><text class="label">重启</text></div>
           <div class="btn powerLab rose" :style="tapSize" @click="askConfirm('poweroff')"><text class="label red">关机</text></div>
         </div>
+      </div>
+      <!-- 此部分等待6.3Astra进行美化UI，我是6.1Sol，审美能力尚且不足 -->
+      <div class="card hero silentCard" :style="silentCardStyle">
+        <text class="caption sky">无声模式</text>
+        <div class="silentVisual" :style="silentIconStyle">
+          <image class="speakerImage" :src="silent ? speakerMuted : speakerOpen"></image>
+          <div class="speakerSlashTrack"><div class="speakerSlash" :style="{width:silent?'100%':'0%'}"></div></div>
+        </div>
+        <div class="silentSwitch" :class="silent ? 'silentSwitchOn' : ''" @click="toggleSilent">
+          <div class="silentSwitchKnob" :class="silent ? 'silentSwitchKnobOn' : ''"></div>
+          <text class="silentSwitchText" :class="silent ? 'silentSwitchTextOn' : ''">{{ busy === 'silent' ? '处理中' : silentState === '已启用' ? '启用' : silentState === '已关闭' ? '关闭' : silentState }}</text>
+        </div>
+        <text class="silentInfoLink" @click="showSilentInfo">ⓘ 无声模式？</text>
       </div>
       <div class="card hero" :style="cardStyle(1)">
         <div class="between"><text class="caption sky">屏幕帧率</text><text class="small sky">{{ retired ? retired + ' 已停适配' : '目标档位' }}</text></div>
@@ -101,27 +114,29 @@
       </div>
     </div>
   </scroller>
-  <div v-if="modal === 'assist'" class="assistRoot" :class="assistCompact ? 'assistCompact' : ''" :style="pageStyle">
+  <scroller v-if="modal === 'assist'" scroll-direction="vertical" show-scrollbar="true" class="assistRoot" :class="assistCompact ? 'assistCompact' : ''" :style="pageStyle">
+    <div class="assistScrollContent">
     <div class="assistHead" :style="assistHeaderStyle"><div class="motionBack" @click="closeAssist"><text class="motionArrow">&lt;</text></div><text class="motionTitle">开发者协助远程</text></div>
     <div class="assistBody" :style="assistBodyStyle">
       <div class="assistDetails" :style="assistDetailStyle">
-        <text v-if="assistConnected" class="assistCaption">配对码</text>
+        <text v-if="assistConnected" class="assistCaption" :class="assistCompact ? 'assistCaptionCompact' : ''">配对码</text>
         <text v-if="assistConnected" class="assistCode" :style="assistCodeStyle">{{ assistCode }}</text>
-        <text class="assistStatus">{{ assistStatus }}</text>
+        <text class="assistStatus" :class="assistCompact ? 'assistStatusCompact' : ''">{{ assistStatus }}</text>
       </div>
       <div class="assistControl" :style="assistControlStyle">
         <div v-if="assistConnected" class="assistDuration">
-          <text class="assistTime">剩余 {{ assistClock }}</text>
-          <div class="assistMeter"><div class="assistFill" :style="assistRemainingStyle"></div></div>
+          <text class="assistTime" :class="assistCompact ? 'assistTimeCompact' : ''">剩余 {{ assistClock }}</text>
+          <div class="assistMeter" :class="assistCompact ? 'assistMeterCompact' : ''"><div class="assistFill" :class="assistCompact ? 'assistFillCompact' : ''" :style="assistRemainingStyle"></div></div>
           <div class="between"><text class="small">0 分钟</text><text class="small">120 分钟</text></div>
         </div>
-        <div class="assistActions" :style="assistActionsStyle">
-          <div v-if="!assistConnected" class="btn assistButton primary" :style="assistButtonStyle" @click="generateAssist"><text class="white">{{ assistPending ? '正在连接' : '生成配对码' }}</text></div>
-          <div v-if="assistConnected" class="btn assistButton" :style="assistButtonStyle" @click="renewAssist"><text class="label">续期</text></div>
-          <div v-if="assistConnected || assistPending" class="btn assistButton rose" :style="assistButtonStyle" @click="cancelAssist"><text class="label red">取消连接</text></div>
+        <div class="assistActions" :class="assistCompact ? 'assistActionsCompact' : ''" :style="assistActionsStyle">
+          <div v-if="!assistConnected" class="btn assistButton primary" :class="assistCompact ? 'assistButtonCompact' : ''" :style="assistButtonStyle" @click="generateAssist"><text class="white">{{ assistPending ? '正在连接' : '生成配对码' }}</text></div>
+          <div v-if="assistConnected" class="btn assistButton" :class="assistCompact ? 'assistButtonCompact' : ''" :style="assistButtonStyle" @click="renewAssist"><text class="label">续期</text></div>
+          <div v-if="assistConnected || assistPending" class="btn assistButton rose" :class="assistCompact ? 'assistButtonCompact' : ''" :style="assistButtonStyle" @click="cancelAssist"><text class="label red">取消连接</text></div>
         </div>
         <text v-if="assistFeedback" class="assistFeedback">{{ assistFeedback }}</text>
       </div>
+    </div>
     </div>
     <div v-if="assistBusy" class="mask" :style="pageStyle" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
       <div class="sheet entered" :style="{width:(sw>370?340:sw-28)+'px'}">
@@ -130,7 +145,7 @@
         <div class="progress"><div class="progressBar" :style="{width:assistProgress+'%'}"></div></div>
       </div>
     </div>
-  </div>
+  </scroller>
   <div v-if="modal === 'scene'" class="sceneRoot" :style="pageStyle">
     <div v-if="sceneShown" class="sceneSurface" :style="pageStyle">
       <scroller class="sceneList" :style="{width:sceneW+'px',height:sh+'px'}" scroll-direction="vertical" show-scrollbar="false">
@@ -178,6 +193,7 @@
       </div>
       <div v-if="modal !== 'result'" class="between"><text class="title">{{ title }}</text><text v-if="modal === 'ann'" class="badge" :class="annIsNew ? 'green' : ''">{{ annIsNew ? '有更新' : '已阅读' }}</text></div>
       <scroller class="body" :style="bodyStyle" scroll-direction="vertical" show-scrollbar="true">
+        <div v-if="modal === 'silentInfo'"><text class="desc">{{ silentDescription }}</text><text class="silentWarning">{{ silentWarning }}</text></div>
         <div v-if="modal === 'modelRisk'">
           <text class="riskPair">自动识别：{{ autoClass === '未知' ? '未知' : autoClass+' 类' }}　手动选择：{{ pendingModel }} 类</text>
           <text class="desc">{{ message }}</text>
@@ -212,6 +228,7 @@
         <text v-if="modal === 'confirm' || modal === 'info' || modal === 'wait'" class="desc">{{ message }}</text>
         <div v-if="modal === 'wait'" class="progress"><div class="progressBar" :style="{width: stage}"></div></div>
       </scroller>
+      <div v-if="modal === 'silentInfo'" class="btn primary" :class="silentInfoLeft ? 'silentWaiting' : ''" @click="closeSilentInfo"><text class="white">{{ silentInfoLeft ? '我已了解（'+silentInfoLeft+'s）' : '我已了解' }}</text></div>
       <div v-if="modal === 'motionMenu'" class="btn" @click="dismiss"><text class="label">返回</text></div>
       <div v-if="modal === 'modelRisk'" class="between">
         <div class="btn half" @click="cancelModelWarning"><text class="label">取消</text></div>

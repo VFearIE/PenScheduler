@@ -1,5 +1,5 @@
 #!/bin/sh
-# HOLD108 PenScheduler 1.1.0. Active only while the user has enabled hold.
+# HOLD108 PenScheduler 1.1.1. Active only while the user has enabled hold.
 D='__DIR__'
 cd "$D" || exit 1
 umask 077
@@ -9,6 +9,9 @@ flock -n 9 || exit 0
 CFG='/etc/miniapp/resources/cfg.json'
 # The foreground verifies the native layout and prepares the private B configuration.
 POLICY='__CLASS__'
+SPEAKER="$D/assets/speaker-control.sh"
+silent_only() { [ "$(cat silent_mode 2>/dev/null)" = 1 ] && [ -x "$SPEAKER" ]; }
+silent_apply() { silent_only || return 0; /bin/sh "$SPEAKER" boot >/dev/null 2>&1; }
 gpu_sync(){
     [ -x smooth.sh ] && [ ! -L smooth.sh ] && [ ! -L smooth.lock ] || return 0
     if [ "$(cat extreme_mode 2>/dev/null)" != 1 ]; then
@@ -38,10 +41,11 @@ stamp() {
     current="$pid-${22}"
 }
 target() {
+    if [ "$POLICY" = S ]; then fps=0; return 0; fi
     fps=$(cat target_fps 2>/dev/null) || return 1
     case "$fps" in 10|20|30|45|48|60) return 0;; *) return 1;; esac
 }
-active() { [ -x "$D/boot.sh" ] && [ -f "$D/target_fps" ] && [ "$D/boot.sh" -ef "$0" ]; }
+active() { [ -x "$D/boot.sh" ] && { [ "$POLICY" = S ] || [ -f "$D/target_fps" ]; } && [ "$D/boot.sh" -ef "$0" ]; }
 restore_page() {
     forced=0
     if [ "$(cat model_mode 2>/dev/null)" = C ] && [ "$(cat model_route_v110 2>/dev/null)" = C ]; then forced=1; fi
@@ -69,6 +73,7 @@ restore_page() {
     return 1
 }
 apply() {
+    if [ "$POLICY" = S ]; then return 0; fi
     if [ "$POLICY" = B ]; then mount_b;return $?;fi
     [ -S /var/run/miniapp-dbg.socket ] || return 1
     target || return 1
@@ -91,6 +96,7 @@ journal(){
     printf '%s %s %s %s\n' "$(date +%s)" "$1" "${current:-none}" "${fps:-0}" >> hold.events
 }
 journal start
+silent_apply
 # The foreground page has already applied its requested setting.
 if [ "${1:-}" = 'applied' ]; then
     pid=$(pidof miniapp 2>/dev/null)
@@ -144,7 +150,7 @@ while active; do
             fi
         fi
     fi
-    if [ "$handled" = "$current" ] && active; then gpu_sync; fi
+    if [ "$handled" = "$current" ] && active; then [ "$POLICY" = S ] || gpu_sync; fi
     sleep 4
 done
 exit 0

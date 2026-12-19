@@ -17,7 +17,7 @@ const JOURNAL_FIELDS = {
     'upload.result':['ok','status','stage','reason','duration_ms']
 }
 const JOURNAL_ENUMS = {
-    setting:['target_fps','model_mode','layout_mode','extreme_mode','persistent'],
+    setting:['target_fps','model_mode','layout_mode','extreme_mode','silent_mode','persistent'],
     model:['A','B','C','D','auto','unknown'],
     stage:['init','settings','apply','persist','hook','install','launch','receipt','recover','restore','collect','probe','save','send','fallback','response','cleanup','lifecycle','run'],
     reason:['timeout','cancelled','interrupted','unavailable','rejected','invalid','io','network','http','exception','unknown'],

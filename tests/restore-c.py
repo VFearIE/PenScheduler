@@ -1,7 +1,7 @@
 """C-mode integration with the real page JS, POSIX commands and mocked Falcon."""
 import os, pathlib, socket, subprocess, tempfile, time, re
 P=pathlib.Path
-page=P('src/pages/restore/restore.vue').read_text().split('<script>')[1].split('</script>')[0].replace('export default','const page=')
+page=re.sub(r'^import .+$','',P('src/pages/restore/restore.vue').read_text().split('<script>')[1].split('</script>')[0].replace('export default','const page='),flags=re.M)
 worker=P('view/hold.sh').read_text().replace('__CLASS__','C').replace('/proc/$pid/stat','./desktop.stat').replace('/var/run/miniapp-dbg.socket','./mock.sock')
 worker=re.sub(r'sleep (?:[134]|"\$delay")\b?', 'sleep 0.08',worker) if False else worker.replace('sleep "$delay"','sleep 0.08').replace('sleep 4','sleep 0.1').replace('sleep 1','sleep 0.06')
 js='''const fs=module.require('fs'), cp=module.require('child_process');

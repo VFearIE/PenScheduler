@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
 const read=f=>fs.readFileSync(f,'utf8')
-const script=['core','journal','assist','startup','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('__VERSION__','1.0.9')
+const script=['core','journal','assist','startup','speaker','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('__VERSION__','1.0.9')
 const cases=[['280x936',936,280,270,34],['480x960',960,266,270,18],['480x800',800,254,270,6],['568x1210',568,1210,180,2],['720x1328',720,1328,180,1]]
 const id='8001910000000099',rel='/miniapp/data/mini_app/pkg/'+id
 let n=0
@@ -17,7 +17,7 @@ for (const [physical,width,height,direction,count] of cases){
     if(cmd.includes('/target_fps'))return '48'
     return ''
  }
- const env={setTimeout,clearTimeout,clearInterval,console:{warn(){}},aboutIconImg:'',require:name=>{if(name==='bridge')return {Shell:{execAsync:async cmd=>({output:mock(cmd)})}};throw Error()},$dataDir:base+rel+'//data/'}
+ const env={setTimeout,clearTimeout,clearInterval,console:{warn(){}},aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',require:name=>{if(name==='bridge')return {Shell:{execAsync:async cmd=>({output:mock(cmd)})}};throw Error()},$dataDir:base+rel+'//data/'}
  vm.runInNewContext(script+'\nthis.safety=nativeSafety',env)
  const p=Object.assign(env.page.data(),env.page.methods)
  await env.page.mounted.call(p)

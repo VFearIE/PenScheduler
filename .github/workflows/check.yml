@@ -31,10 +31,17 @@ jobs:
       - name: Build static aarch64 assistance helper
         run: |
           python3 -m pip install ziglang==0.13.0
-          ZIG_EXE=$(python3 -c "import pathlib,ziglang;print(pathlib.Path(ziglang.__file__).parent/'zig')")
+          export ZIG_EXE=$(python3 -c "import pathlib,ziglang;print(pathlib.Path(ziglang.__file__).parent/'zig')")
           python3 tools/assist_build.py --zig "$ZIG_EXE" --out .build/assist
+          echo "ZIG_EXE=$ZIG_EXE" >> "$GITHUB_ENV"
       - name: Regression tests
         run: |
+          node tests/silent111.cjs
+          python3 tests/silent-hold.py
+          cc -std=gnu11 -O2 -Wall -Wextra -Werror tests/speaker-native.c -o /tmp/speaker-native-test
+          /tmp/speaker-native-test
+          cc -std=gnu11 -O1 -D_GNU_SOURCE -DCONFIG_VERSION='"2020-07-05"' -I .build/quickjs tests/speaker-module.c .build/quickjs/quickjs.c .build/quickjs/libregexp.c .build/quickjs/libunicode.c .build/quickjs/cutils.c -lm -ldl -lpthread -o /tmp/speaker-module-test
+          /tmp/speaker-module-test
           node tests/scene109.cjs
           node tests/model-confirm.cjs
           node tests/fpsctl.mjs

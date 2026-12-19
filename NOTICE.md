@@ -28,3 +28,9 @@ The build preparation script records compatibility edits to the existing CLI wor
 ## X6P native frame scheduler
 
 `native/fpsctl.c` and `src/libs/arm64/libjsapi_fpsctl.so` originate from 56dz, PR #1, commit a4cd9e6d5641bda1df0c34eb4530245574ad255f. The implementation declares GPL-3.0-or-later. Its QuickJS 2020-07-05 header retains the upstream MIT license under `native/vendor/QUICKJS-LICENSE`. This module is included in 1.0.9 and is separate from the independent native research branch.
+
+## Silent mode: Magniswan / kill-speaker
+
+Imported from https://github.com/Magniswan/kill-speaker at 098a09ab96c7fec717b6c13d3258aa9a8559e231 (version 0.1.2). The project owner reports having obtained the original author’s permission to integrate and continue this implementation. The upstream snapshot does not include a standalone LICENSE or a package license declaration; no license is inferred or reassigned to those upstream files. Original control sources and README are retained in `third_party/kill-speaker/`.
+
+`native/speaker/route.c` preserves the upstream ALSA lock/save/restore and IPC approach, adding exact X7 Y02/P5 board and AW883xx amplifier control matching and backend-bound saved state. `native/speaker/jsapi.c` retains the upstream asynchronous process API, using the existing QuickJS header and the app-private control script. `view/speaker-control.sh` adapts the launcher to PenScheduler’s existing boot entry without installing the upstream firmware-test hook. PenScheduler UI and integration changes are maintained in this repository. Magniswan is credited second in the application.

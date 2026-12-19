@@ -4,7 +4,7 @@ export default {
         return {
             dir:'', ready:false, visible:true, dead:false, session:0, polling:false,
             appVersion:APP_VERSION, release:RELEASE, aboutIcon:aboutIconImg,
-            credits:[{name:'56dz',detail:'适配了X6P等一系列B类设备，并对P5等C类设备帧率调节路径实现有重要帮助'},{name:'nval',detail:'PB浏览器项目证明了P5上能够实现APP内60帧，渲染路径对于本项目有启发性'},{name:'小恒',detail:'OpenFalcon 项目证明了 P5上可以实现一定体系下的60帧，源码对于掌握P5的渲染流程有着重要帮助'}],
+            credits:[{name:'56dz',detail:'适配了X6P等一系列B类设备，并对P5等C类设备帧率调节路径实现有重要帮助'},{name:'Magniswan',detail:'为无声模式实现提供了基础框架'},{name:'nval',detail:'PB浏览器项目证明了P5上能够实现APP内60帧，渲染路径对于本项目有启发性'},{name:'小恒',detail:'OpenFalcon 项目证明了 P5上可以实现一定体系下的60帧，源码对于掌握P5的渲染流程有着重要帮助'}],
             assistConnected:false,assistPending:false,assistCode:'',assistStatus:'未连接',assistRemaining:0,assistBusy:'',assistProgress:8,assistFeedback:'',
             sceneX:0,sceneY:0,sceneShown:false,sceneSpring:false,
             motionStats:'',motionRates:'',motionShown:false,motionMode:0,motionX:0,motionY:0,
@@ -12,6 +12,7 @@ export default {
             layoutMode:'auto', layoutLabel:'自动', layouts:MODES, isPortraitV:false,
             sw:936, sh:280, autoPortrait:false, shown:0, entered:false,
             options:[LEVELS.slice(0,3),LEVELS.slice(3)], fps:30, fallback:30,
+            silent:false,silentSeen:false,silentAvailable:false,silentState:'读取中',silentInfoLeft:3,speakerMuted:speakerMutedImg,speakerOpen:speakerOpenImg,
             pendingFps:0, selectedFps:0, pickRevision:0, appliedFps:0, savedFps:0, retired:'', hasHook:false,
             extreme:false,gpuMax:0,persistent:false, persistState:'读取中', persistNote:'点击开关更改启动设置',
             gpuMHz:'–',cores:[], battery:readings('').b, metrics:[{k:'temp',t:'温度',u:'℃'},{k:'voltage',t:'电压',u:'V'},{k:'current',t:'电流',u:'mA'}],
@@ -22,9 +23,16 @@ export default {
         }
     },
     computed:{
+        silentDescription(){return SILENT_WARNING},
+        silentWarning(){return SILENT_WARNING_RED},
+        silentIconStyle(){return {width:px(this.isPortraitV?44:62),height:px(this.isPortraitV?44:62)}},
+        silentCardStyle(){
+            const base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
+            return {width:px(this.isPortraitV?Math.min(500,this.sw-16):base/2),height:px(this.isPortraitV?130:Math.min(310,Math.max(195,this.sh-45))),marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px'}
+        },
         temporarilyUnsupported(){return modelClass(this)==='D'},
-        assistActionsStyle(){return {flexDirection:this.sh<=320?'row':'column',width:'100%'}},
-        assistButtonStyle(){const row=this.sh<=320;return {width:row?px(Math.min(174,Math.floor((this.sw-80)/2))):'100%',height:px(this.sh<=300?46:56),marginLeft:row?'5px':'0px',marginRight:row?'5px':'0px'}},
+        assistActionsStyle(){return {flexDirection:!this.isPortraitV&&this.sw>=650&&this.sh<=320?'row':'column',width:'100%'}},
+        assistButtonStyle(){const row=!this.isPortraitV&&this.sw>=650&&this.sh<=320;return {width:row?px(Math.min(174,Math.floor((this.sw-80)/2))):'100%',height:px(this.sh<=300?46:56),marginLeft:row?'5px':'0px',marginRight:row?'5px':'0px'}},
         assistCompact(){return this.sh<=300&&this.sw<650},
         assistDetailStyle(){return this.assistCompact?{margin:'1px'}:{}},
         assistControlStyle(){return this.assistCompact?{padding:'2px 8px'}:{}},
@@ -54,12 +62,13 @@ export default {
         stripStyle(){return {flexDirection:this.isPortraitV?'column':'row'}},
         tapSize(){return {height:px(this.isPortraitV || this.sh>=280 ? 40 : 33)}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
-        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:340,this.sw-18))}},
+        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
             if(this.modal==='motionMenu')return {height:px(98)}
             if(this.modal==='model')return {height:px(Math.min(this.sw<440?336:208,this.sh-74))}
             if(this.modal==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
+            if(this.modal==='silentInfo')return {height:px(Math.min(190,Math.max(110,this.sh-152)))}
             if(this.modal==='result')return {height:px(Math.min(96,Math.max(55,this.sh-158)))}
             if(this.modal==='confirm' && this.action==='extreme')return {height:px(Math.min(124,this.sh-116))}
             const space=this.sh- (this.modal==='layout'||this.modal==='wait'?85:125)
@@ -353,12 +362,56 @@ echo READY`
             const record=Number(await load(this.dir,'target_fps'))
             this.savedFps=LEVELS.includes(record)?record:0
             const kb=await logKB();this.logSizeText=kb===null?'–':sizeText(kb)
+            await this.readSilent()
             await this.readStartup()
             const native=nativeClass(modelClass(this))?probeNativeFps():null
             const actual=native && LEVELS.includes(native.fps)?native.fps:0
             if(nativeClass(modelClass(this)))this.appliedFps=actual
             if(!nativeSafety().blocked && !this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=45 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
             this.fps=(!this.persistent && actual) || this.savedFps || this.fallback
+        },
+        async readSilent(){
+            const prepared=speakerControl()?await speakerPrepare(this.dir):false
+            const result=prepared?await speakerRun(this.dir,'status'):{ok:false,error:'command'}
+            this.silentAvailable=!!result.ok
+            this.silentState=result.ok?(result.route==='blocked'?'已启用':result.route==='ready'?'已关闭':'状态异常'):(result.error==='unsupported'?'暂不支持':'读取失败')
+            this.silent=result.ok&&result.route==='blocked'
+            this.silentSeen=(await load(this.dir,'silent_seen'))==='1'
+        },
+        showSilentInfo(){
+            if(!this.available())return
+            this.silentInfoLeft=3;this._silentInfoDue=Date.now()+3000
+            this.show('silentInfo','无声模式')
+            const tick=()=>{
+                if(this.modal!=='silentInfo')return
+                this.silentInfoLeft=Math.max(0,Math.ceil((this._silentInfoDue-Date.now())/1000))
+                if(this.silentInfoLeft)this.later('silentInfoTimer',tick,100)
+            }
+            this.later('silentInfoTimer',tick,1000)
+        },
+        async closeSilentInfo(){
+            if(this.modal!=='silentInfo'||this.busy||this.dead||!this.visible||this.silentInfoLeft>0||Date.now()<this._silentInfoDue)return
+            if(!await save(this.dir,'silent_seen','1')){this.info('阅读记录未保存','请检查应用数据目录后重试。');return}
+            this.silentSeen=true;this.dismiss()
+        },
+        async toggleSilent(){
+            if(!this.available())return
+            if(!this.silentSeen){this.showSilentInfo();return}
+            await this.run('silent',async()=>{
+                const next=!this.silent
+                if(!await speakerPrepare(this.dir)){this.info('无声模式不可用','无法准备控制资源。');return}
+                const result=await speakerRun(this.dir,next?'disable':'restore')
+                if(!result.ok||result.route!==(next?'blocked':'ready')){await this.readSilent();this.info('无声模式未确认',result.error==='unsupported'?SILENT_UNSUPPORTED:'未取得预期扬声器状态，请刷新后重试。');return}
+                const saved=await save(this.dir,'silent_mode',next?'1':'0')
+                if(!saved){await this.readSilent();this.info('无声模式未保存','本次扬声器状态已改变，但开机设置未写入。请刷新后重试。');return}
+                this.silent=next;this.silentState=next?'已启用':'已关闭'
+                this.event('setting.change',{setting:'silent_mode',before:!next,after:next,ok:true})
+                if(this.persistent){
+                    const holdOk=await setStartup(this.dir,nativeSafety().blocked?next:true,this.fps,modelClass(this))
+                    if(!holdOk)this.info('无声模式已更改','开机保持尚未确认，请点刷新状态后重试。')
+                }
+                await this.readStartup()
+            })
         },
         toggleExtreme(){
             if(!this.available())return
@@ -392,18 +445,18 @@ echo READY`
             this.extreme=savedExtreme && modelClass(this)==='C'
             if(savedExtreme && !this.extreme && !nativeSafety().blocked)await save(this.dir,'extreme_mode','0')
             if(!nativeSafety().blocked && this.extreme && !this.gpuMax)this.gpuMax=await gpuCeiling(this.dir)
-            this.persistent=!!s && s.active && modelClass(this)!=='D'
+            this.persistent=!!s && s.active && (modelClass(this)!=='D'||this.silent)
             this.hasHook=!!s && s.match==='1/1'
             this.event('startup.inspect',{hook:this.hasHook,enabled:this.persistent,stage:'hook',ok:!!s})
-            this.persistState=modelClass(this)==='D'?'暂不支持':!s?'未知':this.persistent?(this.hasHook?'已开启':'本次开启'):'已关闭'
-            this.persistNote=modelClass(this)==='D'?D_CLASS_DESCRIPTION:!s?'无法核实开机入口':!this.persistent?'开机不应用，保留已选设置':!this.hasHook?'缺少开机入口，请刷新':modelClass(this)==='C'?'开机恢复时会短暂显示恢复页':this.extreme?'开机恢复帧率和极致模式':'开机恢复已保存的设置'
+            this.persistState=modelClass(this)==='D'&&!this.silent?'暂不支持':!s?'未知':this.persistent?(this.hasHook?'已开启':'本次开启'):'已关闭'
+            this.persistNote=nativeSafety().blocked&&this.silent?'开机仅恢复无声模式；帧率暂不支持':modelClass(this)==='D'?D_CLASS_DESCRIPTION:!s?'无法核实开机入口':!this.persistent?'开机不应用，保留已选设置':!this.hasHook?'缺少开机入口，请刷新':modelClass(this)==='C'?'开机恢复时会短暂显示恢复页':this.silent?'开机恢复帧率及无声模式':this.extreme?'开机恢复帧率和极致模式':'开机恢复已保存的设置'
         },
         refresh(){return this.run('refresh',async()=>{await this.readSettings(); if(!this.dead&&this.visible)await this.recoverHold();await this.monitor()})},
         togglePersist(){return this.run('hold',async()=>{
             const next=!this.persistent
-            if(next && (nativeSafety().blocked || (nativeClass(modelClass(this)) && !nativeSafety().allowed))){this.info('当前固件暂不可调帧',nativeFailureMessage());return}
+            if(next && !this.silent && (nativeSafety().blocked || (nativeClass(modelClass(this)) && !nativeSafety().allowed))){this.info('当前固件暂不可调帧',nativeFailureMessage());return}
             if(next && this.retired){this.info('已停止适配',this.retired+' 不支持无感调帧。');return}
-            if(next && modelClass(this)==='C' && this.autoClass!=='C' && !nativeSafety().override){this.info('无法注册开机恢复','当前固件不支持此恢复方式，手动切档仍可使用。');return}
+            if(next && !this.silent && modelClass(this)==='C' && this.autoClass!=='C' && !nativeSafety().override){this.info('无法注册开机恢复','当前固件不支持此恢复方式，手动切档仍可使用。');return}
             const ok=await setStartup(this.dir,next,this.fps,modelClass(this))
             this.event('startup.change',{enabled:next,model:modelClass(this),fps:this.fps,stage:'persist',ok})
             if(this._journal)await this._journal.flush()

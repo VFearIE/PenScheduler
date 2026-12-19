@@ -39,3 +39,9 @@ python3 -B tests/full_contract.py
 ```
 
 研究分支不进入正式工作流。后台沿用当前签名接口。公开构建与原始发行 AMR 均含客户端共享协议参数，此参数不能证明客户端身份；真正的服务器管理与账户凭据不应入库。第三方原生依赖的对应源码缺失见 NOTICE.md。
+
+### 1.1.1 speaker helper
+
+Install Zig 0.13.0 (or set `ZIG_EXE` to the installed executable). `build.sh` invokes `tools/speaker_build.py` to produce AArch64/glibc 2.17 `speaker-route` and `libjsapi_speaker_control.so` from source. The existing QuickJS header is used; no external Falcon SDK checkout is needed. The packager includes `assets/speaker-route`, `assets/speaker-control.sh` and the native library in the certificate table.
+
+The host tests `node tests/silent111.cjs`, `python3 tests/silent-hold.py` and `cc -std=gnu11 -O2 -Wall -Wextra -Werror tests/speaker-native.c -o /tmp/speaker-native-test && /tmp/speaker-native-test` use isolated mocks. They do not play audio or change the host mixer. Physical audio tests are separate.

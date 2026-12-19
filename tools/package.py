@@ -5,6 +5,7 @@ pkg=json.loads(P('package.json').read_text(encoding='utf-8'))
 appid,v=pkg['appid'],pkg['version']
 so='libs/arm64/libjsapi_bridge.so'
 so_fps='libs/arm64/libjsapi_fpsctl.so'
+so_speaker='libs/arm64/libjsapi_speaker_control.so'
 js=['app.js.bin','index.js.bin','about.js.bin','restore.js.bin']
 with ZipFile(appid+'.'+v.replace('.','_')+'.amr') as z:
     data={k:z.read(k) for k in z.namelist() if not k.endswith('/')}
@@ -20,11 +21,23 @@ if P('src/'+so_fps).is_file():
     assert b[:5]==b'\x7fELF\x02' and struct.unpack_from('<HH',b,16)==(3,183)
     data[so_fps]=b
     sos.append(so_fps)
+assert P('src/'+so_speaker).is_file()
+b=P('src/'+so_speaker).read_bytes()
+assert b[:5]==b'\x7fELF\x02' and struct.unpack_from('<HH',b,16)==(3,183)
+data[so_speaker]=b
+sos.append(so_speaker)
 assert all(data[k][0]==1 for k in js)
 assist_stage=P(os.environ.get('ASSIST_STAGE','.build/assist'))
-assets=['assist-device','assist-ca.pem']
-for name in assets:data[name]=(assist_stage/name).read_bytes()
+assets=['assist-device','assist-ca.pem','assets/speaker-route','assets/speaker-control.sh']
+for name in assets:
+    if name.startswith('assets/'):
+        src=P(name)
+        data[name]=src.read_bytes()
+    else:
+        data[name]=(assist_stage/name).read_bytes()
 assert data['assist-device'][:5]==b'\x7fELF\x02' and struct.unpack_from('<HH',data['assist-device'],16)==(2,183)
+assert data['assets/speaker-route'][:5]==b'\x7fELF\x02' and struct.unpack_from('<HH',data['assets/speaker-route'],16)==(2,183)
+assert data['assets/speaker-control.sh'].startswith(b'#!/bin/sh')
 assert b'BEGIN CERTIFICATE' in data['assist-ca.pem']
 assert b'PSBENCH' not in data[js[1]] and b'QA10' not in data[js[1]] and b'REVQA' not in data[js[1]] and b'HOLD108' in data[js[1]] and b'PS110' in data[js[1]] and b'driveFlip' in data[js[1]]
 assert data['app_icon.png']==P('app_icon.png').read_bytes() and any(k.startswith('images/') for k in data)

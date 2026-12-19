@@ -1,0 +1,11 @@
+{
+  "name": "扬声器控制",
+  "appid": "8001840212600001",
+  "version": "0.1.2",
+  "description": "Disable or restore the built-in speaker on compatible Falcon devices",
+  "icon": "icon.png",
+  "quickjs": { "version": "20200705", "bigNum": false },
+  "single-js-bundle": true,
+  "simulator": { "path": "", "page": "index" },
+  "devDependencies": { "aiot-vue-cli": "1.0.32" }
+}

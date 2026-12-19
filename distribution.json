@@ -1,7 +1,7 @@
 {
-  "version": "1.1.0",
-  "artifact": "PenScheduler-1.1.0.amr",
-  "published": false,
+  "version": "1.1.1",
+  "artifact": "PenScheduler-1.1.1.amr",
+  "published": true,
   "models": {
     "A": [
       "X7 Pro",
