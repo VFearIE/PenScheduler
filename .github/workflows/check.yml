@@ -28,6 +28,11 @@ jobs:
         run: |
           python3 tools/quickjs.py --qjsc
           QJSC_PATH="$PWD/.build/quickjs/qjsc" python3 tools/prepare_cli.py
+      - name: Build static aarch64 assistance helper
+        run: |
+          python3 -m pip install ziglang==0.13.0
+          ZIG_EXE=$(python3 -c "import pathlib,ziglang;print(pathlib.Path(ziglang.__file__).parent/'zig')")
+          python3 tools/assist_build.py --zig "$ZIG_EXE" --out .build/assist
       - name: Regression tests
         run: |
           node tests/scene109.cjs
@@ -44,6 +49,17 @@ jobs:
           node tests/upload.mjs --fixture
           python3 -B tests/full_contract.py
           python3 -B -m unittest discover -s server -p test_server.py
+          PYTHONPATH=server python3 -B -m unittest discover -s server -p test_shell.py
+          node tests/native-safety.mjs
+          node tests/x3s-startup.mjs
+          node tests/diagnostics.mjs
+          node tests/diagnostics-upload.mjs
+          node tests/startup110.cjs
+          python3 tests/wake110.py
+          node tools/assist_view_test.mjs
+          python3 server/assist_test.py
+          cc -std=c11 -O2 -Wall -Wextra -Werror -o /tmp/assist-power-test tools/assist_power_test.c
+          /tmp/assist-power-test
           node server/test_admin.js
       - name: Build complete official AMR
         id: package

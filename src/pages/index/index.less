@@ -62,10 +62,15 @@
 .meter {height:5px;min-height:5px;flex-shrink:0;width:100%;border-radius:3px;background-color:#e5ecf5;}
 .stat {align-items:center;}
 .about {background-color:#dfeaff;}
-.thanks {flex-shrink:0;background-color:#eff4fb;border-radius:14px;}
-.thanksContent {padding:10px 12px;flex-shrink:0;}
+.thanksPanel {flex-shrink:0;background-color:#f4f7fd;border-radius:16px;}
+.thanksHeader {height:42px;padding-left:14px;padding-right:14px;flex-shrink:0;flex-direction:row;align-items:center;justify-content:space-between;}
+.thanksScroll {flex:1;width:100%;}
+.thanksContent {padding:0px 10px 10px;flex-shrink:0;}
 .thanksTitle {font-size:16px;font-weight:bold;color:#17355a;flex-shrink:0;}
-.thanksName {font-size:12px;line-height:16px;color:#315da8;margin-top:8px;flex-shrink:0;}
+.thanksCount {font-size:11px;color:#667b96;}
+.thanksItem {padding:10px 11px;margin-bottom:7px;background-color:#ffffff;border-radius:11px;flex-shrink:0;}
+.thanksPerson {font-size:14px;font-weight:bold;color:#17355a;margin-bottom:5px;flex-shrink:0;}
+.thanksDetail {font-size:12px;line-height:18px;color:#4c6380;flex-shrink:0;}
 .aboutWrap {
     flex: 1;
     justify-content: center;
@@ -225,3 +230,26 @@
 .gpuTile {height:61px;background-color:#e6f5ef;border-radius:7px;justify-content:center;align-items:center;}
 .gpuValue {font-size:18px;line-height:23px;font-weight:bold;color:#117060;}
 .hardwareLabel {font-size:11px;color:#315da8;text-align:center;margin-top:3px;}
+
+.assistRoot {position:fixed;left:0px;top:0px;background-color:#f0f4fb;}
+.assistHead {height:48px;flex-shrink:0;flex-direction:row;align-items:center;}
+.assistBody {align-self:center;align-items:center;margin-top:auto;margin-bottom:auto;flex-shrink:0;}
+.assistDetails {align-items:center;margin:10px;flex-shrink:0;}
+.assistCaption {font-size:17px;font-weight:bold;color:#526681;margin-bottom:2px;}
+.assistCode {color:#17355a;font-weight:bold;text-align:center;}
+.assistStatus {font-size:16px;color:#198471;margin-top:6px;}
+.assistControl {width:100%;max-width:430px;flex:1;padding:12px;}
+.assistDuration {width:100%;flex-shrink:0;}
+.assistTime {font-size:18px;font-weight:bold;color:#17355a;margin-bottom:10px;}
+.assistMeter {height:10px;width:100%;background-color:#dbe6f5;border-radius:5px;margin-bottom:6px;flex-shrink:0;}
+.assistFill {height:10px;background-color:#198471;border-radius:5px;transition-property:width;transition-duration:350ms;}
+.assistActions {align-items:center;flex-shrink:0;margin-top:8px;}
+.assistButton {min-height:46px;margin-top:8px;border-radius:15px;flex-shrink:0;}
+.assistFeedback {font-size:12px;color:#315da8;margin-top:8px;lines:2;}
+.assistCompact .assistCaption {font-size:12px;}
+.assistCompact .assistStatus {font-size:12px;margin-top:0px;}
+.assistCompact .assistTime {font-size:14px;margin-bottom:3px;}
+.assistCompact .assistMeter {height:6px;margin-bottom:2px;}
+.assistCompact .assistFill {height:6px;}
+.assistCompact .assistActions {margin-top:0px;}
+.assistCompact .assistButton {margin-top:4px;}

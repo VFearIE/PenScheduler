@@ -5,6 +5,7 @@
 <title>笔上调度 · 管理后台</title>
 <style>
 *{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
 body{font:14px/1.6 -apple-system,'Segoe UI','Microsoft YaHei',sans-serif;background:#f5f6fa;color:#1a1b20;padding:24px 16px;margin:auto;max-width:932px;overflow-wrap:anywhere}
 h1{font-size:22px} h2{font-size:15px} p,small{color:#626570;font-size:13px}
 section{background:white;padding:20px;border:1px solid #e3e5ec;border-radius:14px;margin:16px 0}
@@ -16,6 +17,7 @@ button{background:#eef0f6;color:#1a1b20;cursor:pointer;border:0;padding:10px 20p
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .tag{border-radius:16px;padding:1px 8px;font-size:12px;background:#eef0f6}
 .good{color:#2e7d32;background:#e8f5e9} .bad{color:#c62828;background:#ffebee}
+.groupItem strong{font-size:16px}.groupItem{padding:15px;transition:background .15s,box-shadow .15s}.groupItem:hover{background:#edf3ff;box-shadow:0 3px 12px #315da812}#logNav{padding:9px 0}#logSentinel{height:2px}#loadMore{width:100%;margin-top:8px}
 pre{background:#1e1e28;color:#d4d4d4;padding:14px;border-radius:10px;overflow:auto;font-size:11px;max-height:60vh;margin-top:10px}
 @media(max-height:560px){body,section{padding:8px}section{margin:6px 0}textarea{min-height:50px}}
 @media(min-width:1400px){body{max-width:1060px}}
@@ -23,9 +25,11 @@ pre{background:#1e1e28;color:#d4d4d4;padding:14px;border-radius:10px;overflow:au
 @media(max-width:360px) and (max-height:420px){main:not([hidden]){height:calc(100vh - 52px);overflow:auto}#exit{position:sticky;bottom:0;width:100%}}
 @media(min-aspect-ratio:13/5) and (max-height:400px){main:not([hidden]){display:flex;gap:8px;align-items:start}section{flex:1;min-width:0}#login{max-width:480px;margin:auto}}
 </style>
+<link rel="stylesheet" href="/admin/ssh-ui.css">
 <h1>笔上调度 · 管理后台</h1>
+
 <p>日志收集与公告管理</p>
-<section id="login">
+<section id="loginBox">
   <h2>管理员登录</h2>
   <input id="pwd" type="password" placeholder="请输入管理密码" aria-label="管理密码" autocomplete="current-password">
   <button class="primary" id="enter">登录</button>
@@ -40,7 +44,10 @@ pre{background:#1e1e28;color:#d4d4d4;padding:14px;border-radius:10px;overflow:au
   </section>
   <section>
     <div class="row"><h2>运行日志</h2><button id="refresh">刷新</button></div>
+    <div id="logNav" class="row" hidden><button id="logBack">‹ 全部机型</button><strong id="logBoard"></strong><small id="logCount"></small></div>
     <div id="logs"></div>
+    <button id="loadMore" hidden>加载更多</button>
+    <div id="logSentinel" aria-hidden="true"></div>
   </section>
   <section hidden id="detail">
     <div class="row"><h2>日志详情</h2><button id="close">关闭</button></div>
@@ -51,14 +58,14 @@ pre{background:#1e1e28;color:#d4d4d4;padding:14px;border-radius:10px;overflow:au
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-let token = '', detailVersion = 0;
+let token='',detailVersion=0,logVersion=0,selectedBoard=null,logCursor='',logLoading=false,logHasMore=false,logTotal=0,logLoaded=0;
 if (typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) {
   try { localStorage.removeItem('penlog_token'); } catch {}
 }
 
 async function api(path, data) {
   const headers = {};
-  const options = {headers, cache:'no-store', redirect:'error'};
+  const options = {headers,cache:'no-store',redirect:'error',credentials:'same-origin'};
   if (token && path.startsWith('/admin/')) headers.Authorization = 'Bearer ' + token;
   if (data) {
     headers['Content-Type'] = 'application/json';
@@ -67,7 +74,7 @@ async function api(path, data) {
   }
   const response = await fetch(path, options);
   if (response.status === 401) {
-    if (headers.Authorization === 'Bearer ' + token) reset('登录已过期，请重新登录');
+    if (!headers.Authorization || headers.Authorization === 'Bearer ' + token) reset('登录已过期，请重新登录');
     throw Error('登录已过期');
   }
   if (!response.ok) throw Error('请求失败，HTTP ' + response.status);
@@ -80,9 +87,9 @@ function closeDetail() {
   $('detail').hidden = true;
 }
 function reset(message) {
-  token = '';
+  token='';logVersion++;selectedBoard=null;logCursor='';logLoading=false;logHasMore=false;$('logNav').hidden=true;$('loadMore').hidden=true;
   $('panel').hidden = true;
-  $('login').hidden = false;
+  $('loginBox').hidden = false;
   $('pwd').value = $('ann').value = '';
   $('logs').textContent = $('time').textContent = $('notice').textContent = '';
   $('msg').textContent = message;
@@ -101,7 +108,7 @@ $('enter').onclick = async () => {
     const result = await api('/admin/api/login', {password:$('pwd').value});
     if (!result.token) throw Error('登录失败');
     token = result.token;
-    $('login').hidden = true;
+    $('loginBox').hidden = true;
     $('panel').hidden = false;
     announcement(false);
     logs();
@@ -143,27 +150,47 @@ function card(row) {
   head.append(node('strong', '', row.model || '未知机型'),
               node('span', 'tag ' + (rate ? (rate >= 60 ? 'good' : 'bad') : ''), rate ? rate + ' Hz' : '未知'));
   const board = row.board && row.board !== row.model ? row.board : '';
-  item.append(head, node('small', '', `${row.received_at || ''}  v${row.app_version || '?'}  ${board}`),
+  const ratio = typeof row.probe_ratio === 'number' && Number.isFinite(row.probe_ratio) ? row.probe_ratio.toFixed(2) + '×' : '未取得';
+  const effective = row.probe_effective === true ? '生效' : row.probe_effective === false ? '未生效' : '未确认';
+  const fps = typeof row.user_fps === 'number' && row.user_fps > 0 ? row.user_fps + ' FPS' : '未记录';
+  const metrics = node('span', 'row');
+  metrics.append(node('span', 'tag', '设置 ' + fps), node('span', 'tag', '实测倍率 ' + ratio),
+                 node('span', 'tag ' + (row.probe_effective === true ? 'good' : row.probe_effective === false ? 'bad' : ''), effective));
+  item.append(head, metrics, node('small', '', `${row.received_at || ''}  v${row.app_version || '?'}  ${board}`),
               node('small', 'row', '#' + row.id));
   item.onclick = () => detail(row.id);
   return item;
 }
-async function logs() {
-  const session = token;
-  $('refresh').disabled = true;
-  try {
-    const data = await api('/admin/api/logs');
-    if (session !== token) return;
-    const list = document.createDocumentFragment();
-    for (const row of data.logs) list.append(card(row));
-    $('logs').textContent = data.logs.length ? '' : '还没有日志';
-    $('logs').append(list);
-  } catch (error) {
-    if (session === token) $('logs').textContent = error.message;
-  } finally {
-    if (session === token) $('refresh').disabled = false;
-  }
+function groupCard(row){
+  const item=node('button','item groupItem'),head=node('span','row');
+  head.append(node('strong','',row.model||'未知机型'),node('span','tag',row.count+' 份日志'));
+  item.append(head,node('small','',row.board||'未记录主板型号'),node('small','','最近上传 '+(row.latest||'未知')));
+  item.onclick=()=>openBoard(row.board,row.model,row.count);return item;
 }
+async function logs(){
+  if(selectedBoard!==null)return openBoard(selectedBoard,$('logBoard').textContent,logTotal);
+  $('logBoard').textContent='';$('logCount').textContent='';logCursor='';logTotal=0;logLoaded=0;logHasMore=false;
+  const version=++logVersion;logLoading=true;$('refresh').disabled=true;$('logs').textContent='正在加载机型…';$('logNav').hidden=true;$('loadMore').hidden=true;closeDetail();
+  try{const data=await api('/admin/api/log-groups');if(version!==logVersion)return;
+    $('logs').textContent=data.groups.length?'':'还没有日志';const list=document.createDocumentFragment();for(const row of data.groups)list.append(groupCard(row));$('logs').append(list);
+  }catch(e){if(version===logVersion)$('logs').textContent=e.message}
+  finally{if(version===logVersion){logLoading=false;$('refresh').disabled=false}}
+}
+async function openBoard(board,model,total){
+  selectedBoard=board;logCursor='';logHasMore=true;logLoaded=0;logTotal=total;logLoading=false;logVersion++;closeDetail();
+  $('logNav').hidden=false;$('logBoard').textContent=model||board||'未记录主板型号';$('logCount').textContent='共 '+total+' 份日志';$('logs').textContent='';$('loadMore').hidden=false;await loadLogPage();
+}
+async function loadLogPage(){
+  if(selectedBoard===null||logLoading||!logHasMore)return;
+  const version=logVersion,board=selectedBoard;logLoading=true;$('loadMore').disabled=true;$('loadMore').textContent='正在加载…';$('refresh').disabled=true;
+  try{const query='?board='+encodeURIComponent(board)+'&limit=25'+(logCursor?'&before='+encodeURIComponent(logCursor):'');const data=await api('/admin/api/logs'+query);
+    if(version!==logVersion)return;const list=document.createDocumentFragment();for(const row of data.logs)list.append(card(row));$('logs').append(list);logLoaded+=data.logs.length;logTotal=data.total;logCursor=data.next||'';logHasMore=!!data.has_more;$('logCount').textContent='已加载 '+logLoaded+' / '+logTotal+' 份';if(!logLoaded)$('logs').textContent='还没有日志';
+  }catch(e){if(version===logVersion){$('notice').textContent=e.message}}
+  finally{if(version===logVersion){logLoading=false;$('refresh').disabled=false;$('loadMore').disabled=false;$('loadMore').hidden=!logHasMore;$('loadMore').textContent='加载更多'}}
+}
+$('loadMore').onclick=loadLogPage;
+$('logBack').onclick=()=>{selectedBoard=null;logVersion++;logLoading=false;return logs()};
+if(typeof IntersectionObserver!=='undefined')new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))loadLogPage()},{rootMargin:'180px'}).observe($('logSentinel'));
 async function detail(id) {
   const version = ++detailVersion;
   $('detail').hidden = false;
@@ -179,4 +206,5 @@ async function detail(id) {
 $('refresh').onclick = logs;
 $('close').onclick = closeDetail;
 </script>
+<script src="/admin/ssh-ui.js"></script>
 </html>

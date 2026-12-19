@@ -4,6 +4,8 @@ export default {
         return {
             dir:'', ready:false, visible:true, dead:false, session:0, polling:false,
             appVersion:APP_VERSION, release:RELEASE, aboutIcon:aboutIconImg,
+            credits:[{name:'56dz',detail:'适配了X6P等一系列B类设备，并对P5等C类设备帧率调节路径实现有重要帮助'},{name:'nval',detail:'PB浏览器项目证明了P5上能够实现APP内60帧，渲染路径对于本项目有启发性'},{name:'小恒',detail:'OpenFalcon 项目证明了 P5上可以实现一定体系下的60帧，源码对于掌握P5的渲染流程有着重要帮助'}],
+            assistConnected:false,assistPending:false,assistCode:'',assistStatus:'未连接',assistRemaining:0,assistBusy:'',assistProgress:8,assistFeedback:'',
             sceneX:0,sceneY:0,sceneShown:false,sceneSpring:false,
             motionStats:'',motionRates:'',motionShown:false,motionMode:0,motionX:0,motionY:0,
             pendingModel:'',riskLeft:5,modelMode:'auto',autoClass:'未知',modelTitle:'自动',
@@ -20,6 +22,17 @@ export default {
         }
     },
     computed:{
+        temporarilyUnsupported(){return modelClass(this)==='D'},
+        assistActionsStyle(){return {flexDirection:this.sh<=320?'row':'column',width:'100%'}},
+        assistButtonStyle(){const row=this.sh<=320;return {width:row?px(Math.min(174,Math.floor((this.sw-80)/2))):'100%',height:px(this.sh<=300?46:56),marginLeft:row?'5px':'0px',marginRight:row?'5px':'0px'}},
+        assistCompact(){return this.sh<=300&&this.sw<650},
+        assistDetailStyle(){return this.assistCompact?{margin:'1px'}:{}},
+        assistControlStyle(){return this.assistCompact?{padding:'2px 8px'}:{}},
+        assistHeaderStyle(){return this.assistCompact?{height:'40px'}:{}},
+        assistClock(){const n=Math.max(0,this.assistRemaining||0);return Math.floor(n/60)+'分'+String(n%60).padStart(2,'0')+'秒'},
+        assistBodyStyle(){return {width:px(Math.min(this.sw-32,880)),flexDirection:!this.isPortraitV&&this.sw>=650?'row':'column'}},
+        assistCodeStyle(){return {fontSize:px(Math.min(82,Math.max(36,(this.sw-64)/6.5)))}},
+        assistRemainingStyle(){return {width:Math.min(100,Math.max(0,this.assistRemaining/72))+'%'}},
         coreRows(){
             const items=this.cores.length?this.cores:[0,1,2,3].map(id=>({id:String(id),ghz:'–'}))
             const rows=[]
@@ -56,6 +69,64 @@ export default {
     },
     methods:{
         noop(){},
+        event(name,data){if(this._journal)this._journal.event(name,data)},
+        tapVersion(){
+            if(!this.available())return
+            const now=Date.now()
+            this._versionTaps=now-(this._versionTapAt||0)<1200?(this._versionTaps||0)+1:1
+            this._versionTapAt=now
+            if(this._versionTaps<5)return
+            this._versionTaps=0;this.modal='assist';this.ensureAssist()
+            if(this._assist)this._assist.open()
+        },
+        ensureAssist(){
+            if(this._assist||!this.dir)return
+            this._assist=createAssist({exec:sh,binary:this.dir+'/assist/psassist',directory:this.dir+'/assist',origin:HOST,ca:this.dir+'/assist/ca.pem',changed:s=>{
+                if(this.dead)return
+                this.assistConnected=s.connected;this.assistPending=s.pending;this.assistCode=s.code
+                this.assistStatus=s.status;this.assistRemaining=s.remaining
+            }})
+        },
+        closeAssist(){if(this._assist)this._assist.close();this.dismiss()},
+        async prepareAssist(){
+            if(!this.dir)return false
+            const currentWorkspace=typeof $workspace!=='undefined'?String($workspace).replace(/\/+$/,''):''
+            const active=/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/[ab]$/.test(currentWorkspace)?currentWorkspace:''
+            const candidates=[active,this.dir.replace(/\/data$/,'')+'/a',this.dir.replace(/\/data$/,'')+'/b'].filter(Boolean).map(quote).join(' ')
+            const command=`umask 077
+mkdir -p ${this.dir}/assist || exit 1
+[ ! -L ${this.dir}/assist ] && chmod 700 ${this.dir}/assist || exit 1
+src=
+for p in ${candidates}; do
+    if [ -f "$p/assist-device" ] && [ -f "$p/assist-ca.pem" ]; then src=$p; break; fi
+done
+[ -n "$src" ] || exit 1
+if [ -f ${this.dir}/assist/psassist ]; then
+    state=$(${this.dir}/assist/psassist status ${this.dir}/assist 2>/dev/null | head -1)
+    case "$state" in PSA1|CONNECTING) echo READY; exit 0;; ENDED) ;; *) exit 1;; esac
+fi
+for item in psassist ca.pem lock; do [ ! -L ${this.dir}/assist/$item ] && [ ! -d ${this.dir}/assist/$item ] || exit 1; done
+exec 8>${this.dir}/assist/lock || exit 1
+flock -n 8 || exit 1
+cp "$src/assist-device" ${this.dir}/assist/psassist.new && chmod 700 ${this.dir}/assist/psassist.new && mv -f ${this.dir}/assist/psassist.new ${this.dir}/assist/psassist || exit 1
+cp "$src/assist-ca.pem" ${this.dir}/assist/ca.pem.new && chmod 600 ${this.dir}/assist/ca.pem.new && mv -f ${this.dir}/assist/ca.pem.new ${this.dir}/assist/ca.pem || exit 1
+echo READY`
+            const ok=await sh(command)==='READY'
+            if(!ok)this.assistStatus='连接暂不可用'
+            return ok
+        },
+        async assistOperation(name,fn){
+            if(this.assistBusy||this.assistPending)return false
+            this.assistBusy=name;this.assistProgress=8;this.assistFeedback=''
+            const pulse=()=>{if(!this.assistBusy)return;this.assistProgress=Math.min(91,this.assistProgress+Math.max(1,(93-this.assistProgress)/7));this.later('assistProgress',pulse,180)}
+            this.later('assistProgress',pulse,180)
+            try{const ok=await fn();this.assistFeedback=ok?(name==='续期'?'已续期至 120 分钟':name==='取消连接'?'连接已取消':'连接请求已发送'):'操作未确认，请检查连接后重试';return ok}
+            catch(_){this.assistFeedback='操作未完成，请重试';return false}
+            finally{this.assistBusy='';if(this._jobs)clearTimeout(this._jobs.assistProgress)}
+        },
+        async generateAssist(){return this.assistOperation('正在连接',async()=>{this.ensureAssist();if(!this._assist)return false;return await this.prepareAssist()&&await this._assist.generate()})},
+        async renewAssist(){return this.assistOperation('续期',()=>this._assist?this._assist.renew():false)},
+        async cancelAssist(){if(this.assistBusy)return false;return this.assistOperation('取消连接',()=>this._assist?this._assist.cancel():false)},
         clearMotion(){
             if(this._jobs){clearTimeout(this._jobs.motion);clearTimeout(this._jobs.turn)}
             clearInterval(this._motionInterval);this._motionInterval=null
@@ -181,12 +252,13 @@ export default {
             if(!this.available()) return
             this.busy=name;this.flash=name
             this.later('flash',()=>{this.flash=''},350)
-            try { await fn() } catch(_){this.info('操作未完成','请检查设备状态后重试。')}
+            try { await fn() } catch(_){this.event('app.failure',{stage:'run',reason:'exception'});this.info('操作未完成','请检查设备状态后重试。')}
             finally {this.busy=''}
         },
         chooseModel(){if(this.available())this.show('model','选择机型')},
         applyModel(mode){
             this.modelMode=MODEL_MODES.includes(mode)?mode:'auto'
+            authorizeModelOverride(this.modelMode)
             this.modelTitle=this.modelMode==='auto'?(this.autoClass==='未知'?'自动':'自动·'+this.autoClass):this.modelMode+'类'
             this.appliedFps=0;this.checkState='unknown';this.checkBadge=''
         },
@@ -214,7 +286,7 @@ export default {
         confirmModel(){
             if(this.modal!=='modelRisk'||this.busy||this.dead||!this.visible||this.riskLeft!==0||!this._riskDue||Date.now()<this._riskDue)return
             const mode=this.pendingModel
-            if(!['A','B','C'].includes(mode))return
+            if(!['A','B','C','D'].includes(mode))return
             this.pendingModel='';this._riskDue=0
             return this.commitModel(mode)
         },
@@ -231,7 +303,10 @@ export default {
                 }
                 if(changed && modelClass(this)==='C' && !this.extreme)await smoothPolicy(this.dir,0,'C',false)
                 const oldCls=modelClass(this)
+                const beforeMode=this.modelMode
                 const saved=await save(this.dir,'model_mode',mode)
+                this.event('setting.change',{setting:'model_mode',before:beforeMode,after:mode,ok:saved})
+                if(saved && mode!=='auto')await save(this.dir,'model_route_v110',mode)
                 this.applyModel(mode);this.dismiss()
                 if(this.extreme && modelClass(this)!=='C'){
                     await save(this.dir,'extreme_mode','0');this.extreme=false;this.gpuMax=0
@@ -252,8 +327,8 @@ export default {
         },
         async setLayoutMode(mode){
             if(this.modal!=='layout'||this.busy||!MODES.some(x=>x.id===mode)) return
-            this.busy='layout'; this.applyLayout(mode);this.dismiss()
-            try {if(!await save(this.dir,'layout_mode',mode)) this.info('布局仅本次有效','无法写入应用数据目录。')} finally {this.busy=''}
+            this.busy='layout';const before=this.layoutMode; this.applyLayout(mode);this.dismiss()
+            try {const ok=await save(this.dir,'layout_mode',mode);this.event('setting.change',{setting:'layout_mode',before,after:mode,ok});if(!ok)this.info('布局仅本次有效','无法写入应用数据目录。')} finally {this.busy=''}
         },
         async monitor(){
             if(this.polling||!this.visible||this.dead) return
@@ -268,7 +343,10 @@ export default {
                 const board=await sh('get_pcba_version 2>/dev/null | head -1')
                 const dt=await sh('cat /proc/device-tree/model 2>/dev/null | tr -d "\\000"')
                 this._p5=board==='Almond_V0';this.autoClass=detectModel(board,dt)
-                const mode=await load(this.dir,'model_mode')
+                let mode=await load(this.dir,'model_mode')
+                if(this.autoClass==='D' && !MODEL_MODES.includes(await load(this.dir,'model_route_v110'))){
+                    mode='D';if(await save(this.dir,'model_mode',mode))await save(this.dir,'model_route_v110','D')
+                }
                 this.applyModel(mode)
                 if(!MODEL_MODES.includes(mode) && this.dir)this.show('model','选择机型')
             }
@@ -279,24 +357,29 @@ export default {
             const native=nativeClass(modelClass(this))?probeNativeFps():null
             const actual=native && LEVELS.includes(native.fps)?native.fps:0
             if(nativeClass(modelClass(this)))this.appliedFps=actual
-            if(!this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=45 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
+            if(!nativeSafety().blocked && !this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=45 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
             this.fps=(!this.persistent && actual) || this.savedFps || this.fallback
         },
         toggleExtreme(){
             if(!this.available())return
+            if(modelClass(this)==='D'){this.info('暂不支持类',D_CLASS_DESCRIPTION);return}
             if(modelClass(this)!=='C'){this.info('极致模式不可用','该功能仅在C类设备上生效，在AB类设备上使用并无增益。');return}
             if(this.extreme)return this.run('extreme',()=>this.updateExtreme(false))
             this.askConfirm('extreme')
         },
         async updateExtreme(on){
             const cls=modelClass(this), dir=this.dir
+            if(on && nativeSafety().blocked){this.info('当前固件暂不可调帧',nativeFailureMessage());return false}
             if(on && cls!=='C'){this.info('极致模式不可用','该功能仅在C类设备上生效，在AB类设备上使用并无增益。');return false}
             if(on){
                 this.gpuMax=await gpuCeiling(dir)
                 if(!this.gpuMax){this.info('极致模式不可用','未找到可控的 GPU 频率和温度接口。');return false}
                 if(!this.savedFps && !await save(dir,'target_fps',String(this.fps))){this.info('设置未保存','请检查存储状态。');return false}
             }
-            if(!await save(dir,'extreme_mode',on?'1':'0')){this.info('设置未保存','请检查应用数据目录。');return false}
+            const before=this.extreme
+            const saved=await save(dir,'extreme_mode',on?'1':'0')
+            this.event('setting.change',{setting:'extreme_mode',before,after:on,ok:saved})
+            if(!saved){this.info('设置未保存','请检查应用数据目录。');return false}
             this.extreme=on
             const ok=await smoothPolicy(dir,this.fps,cls,on)
             await this.readStartup()
@@ -307,19 +390,23 @@ export default {
             const s=await startup(this.dir)
             const savedExtreme=(await load(this.dir,'extreme_mode'))==='1'
             this.extreme=savedExtreme && modelClass(this)==='C'
-            if(savedExtreme && !this.extreme)await save(this.dir,'extreme_mode','0')
-            if(this.extreme && !this.gpuMax)this.gpuMax=await gpuCeiling(this.dir)
-            this.persistent=!!s && s.active
+            if(savedExtreme && !this.extreme && !nativeSafety().blocked)await save(this.dir,'extreme_mode','0')
+            if(!nativeSafety().blocked && this.extreme && !this.gpuMax)this.gpuMax=await gpuCeiling(this.dir)
+            this.persistent=!!s && s.active && modelClass(this)!=='D'
             this.hasHook=!!s && s.match==='1/1'
-            this.persistState=!s?'未知':s.active?(this.hasHook?'已开启':'本次开启'):'已关闭'
-            this.persistNote=!s?'无法核实开机入口':!this.persistent?'开机不应用，保留已选设置':!this.hasHook?'缺少开机入口，请刷新':modelClass(this)==='C'?'开机恢复时会短暂显示恢复页':this.extreme?'开机恢复帧率和极致模式':'开机恢复已保存的设置' 
+            this.event('startup.inspect',{hook:this.hasHook,enabled:this.persistent,stage:'hook',ok:!!s})
+            this.persistState=modelClass(this)==='D'?'暂不支持':!s?'未知':this.persistent?(this.hasHook?'已开启':'本次开启'):'已关闭'
+            this.persistNote=modelClass(this)==='D'?D_CLASS_DESCRIPTION:!s?'无法核实开机入口':!this.persistent?'开机不应用，保留已选设置':!this.hasHook?'缺少开机入口，请刷新':modelClass(this)==='C'?'开机恢复时会短暂显示恢复页':this.extreme?'开机恢复帧率和极致模式':'开机恢复已保存的设置'
         },
         refresh(){return this.run('refresh',async()=>{await this.readSettings(); if(!this.dead&&this.visible)await this.recoverHold();await this.monitor()})},
         togglePersist(){return this.run('hold',async()=>{
             const next=!this.persistent
+            if(next && (nativeSafety().blocked || (nativeClass(modelClass(this)) && !nativeSafety().allowed))){this.info('当前固件暂不可调帧',nativeFailureMessage());return}
             if(next && this.retired){this.info('已停止适配',this.retired+' 不支持无感调帧。');return}
-            if(next && modelClass(this)==='C' && this.autoClass!=='C'){this.info('无法注册开机恢复','当前固件不支持此恢复方式，手动切档仍可使用。');return}
+            if(next && modelClass(this)==='C' && this.autoClass!=='C' && !nativeSafety().override){this.info('无法注册开机恢复','当前固件不支持此恢复方式，手动切档仍可使用。');return}
             const ok=await setStartup(this.dir,next,this.fps,modelClass(this))
+            this.event('startup.change',{enabled:next,model:modelClass(this),fps:this.fps,stage:'persist',ok})
+            if(this._journal)await this._journal.flush()
             if(this.dead||!this.visible)return
             if(ok && next){this.savedFps=this.fps;this.appliedFps=this.fps}
             await this.readStartup()

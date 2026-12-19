@@ -1,5 +1,5 @@
 #!/bin/sh
-# HOLD108 PenScheduler 1.0.9. Active only while the user has enabled hold.
+# HOLD108 PenScheduler 1.1.0. Active only while the user has enabled hold.
 D='__DIR__'
 cd "$D" || exit 1
 umask 077
@@ -43,7 +43,13 @@ target() {
 }
 active() { [ -x "$D/boot.sh" ] && [ -f "$D/target_fps" ] && [ "$D/boot.sh" -ef "$0" ]; }
 restore_page() {
-    case "$(get_pcba_version)" in Almond_V0|Cherry-3566_V0|RK3566_Cherry_V0) ;; *) return 1;; esac
+    forced=0
+    if [ "$(cat model_mode 2>/dev/null)" = C ] && [ "$(cat model_route_v110 2>/dev/null)" = C ]; then forced=1; fi
+    if [ "$forced" != 1 ]; then
+        case "$(get_pcba_version)" in Almond_V0) ;; *) return 1;; esac
+        digest=$(md5sum /usr/lib/libfalcon.so 2>/dev/null) || return 1
+        [ "${digest%% *}" = 1605307879cae1d5038e9289e3231302 ] || return 1
+    fi
     case "$(cat model_mode 2>/dev/null)" in auto|C) ;; *) return 1;; esac
     [ ! -L resume.pending ] && [ ! -L resume.ok ] || return 1
     request=$(cat /proc/sys/kernel/random/uuid) || return 1
@@ -75,13 +81,36 @@ apply() {
         *) return 1;;
     esac
 }
-pid=; handled=; misses=0
+pid=; handled=; misses=0; prior_screen=; last_uptime=0; wake_pending=0; retry_at=0
+journal(){
+    case "$1" in start|sleep|wake|resume-gap|desktop|apply-ok|apply-failed|stop) ;; *) return;; esac
+    [ ! -L hold.events ] && [ ! -L hold.events.1 ] || return
+    bytes=0
+    if [ -f hold.events ]; then bytes=$(wc -c < hold.events 2>/dev/null || echo 0); fi
+    if [ "$bytes" -gt 32768 ] 2>/dev/null; then mv -f hold.events hold.events.1 || return; fi
+    printf '%s %s %s %s\n' "$(date +%s)" "$1" "${current:-none}" "${fps:-0}" >> hold.events
+}
+journal start
 # The foreground page has already applied its requested setting.
 if [ "${1:-}" = 'applied' ]; then
     pid=$(pidof miniapp 2>/dev/null)
     if stamp; then handled=$current; printf '%s 1\n' "$current" > hold.status.new && mv -f hold.status.new hold.status; fi
 fi
 while active; do
+    read -r uptime rest < /proc/uptime || uptime=0
+    now=${uptime%%.*}
+    screen=$(cat /tmp/.screen_state 2>/dev/null)
+    if [ "$screen" = screen_on=0 ]; then
+        if [ "$prior_screen" != off ]; then journal sleep; fi
+        prior_screen=off
+        last_uptime=$now
+        sleep 4
+        continue
+    fi
+    if [ "$prior_screen" = off ]; then wake_pending=1; journal wake; fi
+    if [ "$last_uptime" -gt 0 ] && [ "$((now-last_uptime))" -gt 15 ]; then wake_pending=1; journal resume-gap; fi
+    prior_screen=on; last_uptime=$now
+    if [ "$wake_pending" = 1 ] && [ "$now" -ge "$retry_at" ]; then handled=; fi
     if ! stamp; then
         pid=$(pidof miniapp 2>/dev/null)
         if ! stamp; then
@@ -92,6 +121,8 @@ while active; do
     fi
     if [ "$handled" != "$current" ]; then
         expected=$current; ok=0; launched=0
+        target || exit 1
+        journal desktop
         delays='1 2 4 8'
         if [ "$POLICY" = C ]; then delays='5 6'; fi
         for delay in $delays; do
@@ -105,7 +136,12 @@ while active; do
         if stamp && [ "$current" = "$expected" ]; then
             printf '%s %s\n' "$current" "$ok" > hold.status.new && mv -f hold.status.new hold.status
             handled=$expected
-            [ "$ok" = 1 ] || exit 1
+            if [ "$ok" = 1 ]; then
+                wake_pending=0; retry_at=0; journal apply-ok
+            else
+                journal apply-failed
+                if [ "$wake_pending" = 1 ]; then retry_at=$((now+60)); else exit 1; fi
+            fi
         fi
     fi
     if [ "$handled" = "$current" ] && active; then gpu_sync; fi

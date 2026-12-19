@@ -1,10 +1,10 @@
 # 笔上调度 · PenScheduler
 
-有道词典笔 Falcon / miniapp 帧率工具。1.0.9 使用同一个 AMR，发行日期为 2026-12-19。项目原创代码使用 **GPL-3.0-or-later**；上游版权和第三方组件说明见 [NOTICE.md](NOTICE.md)。
+有道词典笔 Falcon / miniapp 帧率工具。1.1.0 使用同一个 AMR，发行日期为 2026-12-20。项目原创代码使用 **GPL-3.0-or-later**；上游版权和第三方组件说明见 [NOTICE.md](NOTICE.md)。
 
 ## 下载与安装
 
-从 [Releases](https://github.com/VFearIE/PenScheduler/releases/latest) 下载 `PenScheduler-1.0.9.amr`，通过支持的 miniapp 安装器安装。附件 SHA256SUMS 用于校验下载。不要安装下划线版本的 CLI 中间包。
+从 [Releases](https://github.com/VFearIE/PenScheduler/releases/latest) 下载 `PenScheduler-1.1.0.amr`，通过支持的 miniapp 安装器安装。附件 SHA256SUMS 用于校验下载。不要安装下划线版本的 CLI 中间包。
 
 ## 功能
 
@@ -23,7 +23,9 @@
 
 - A 类包含 X7 Pro、Space X、X7、X7P 长续航，使用原厂调帧接口。
 - B 类包含 X6P、P6，集成 [56dz 的 X6P 适配](https://github.com/VFearIE/PenScheduler/pull/1)。运行时使用 fpsctl 模块，保持使用配置挂载，实际生效受固件加载时序影响。
-- C 类包含 P5、X3S。启用保持后，桌面启动时会短暂显示恢复页，读取档位后退出。P5 已验证原生档位读回，实际帧率与触控体验需单独测量。P6、X3S 仍需分机型验收。
+- C 类包含 P5。启用保持后，桌面启动或唤醒时短暂显示恢复页，读回目标档位后退出。P5 已验证档位恢复，实际显示性能需单独测量。
+- D 类为暂不支持类，X3S/Cherry 默认归入该类；调帧和开机保持禁用，其余工具、检测和远程协助可用。手选其他类别沿用原有 5 秒风险确认，未知固件可能使桌面崩溃。
+- 五击版本号可主动开启开发者协助。独立进程，默认120分钟，续期保留六位码；服务器可撤销，无用户终端界面。
 
 ## 社区 PR 与正式构建
 
@@ -50,4 +52,4 @@ sh build.sh
 
 历史恢复情况见 [docs/HISTORY.md](docs/HISTORY.md)。维护者：VFearIE；欢迎通过 Issues 反馈。
 
-完整更新与实现路径见 [1.0.9 更新说明](docs/RELEASE-1.0.9.md)。
+完整更新、实机证据及未验证范围见 [1.1.0 验收记录](docs/RELEASE-1.1.0.md)。

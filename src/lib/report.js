@@ -266,11 +266,13 @@ function technical(raw,n=120){
       .replace(/[\w.+-]+@[\w.-]+|(?:[\da-f]{2}[:-]){5}[\da-f]{2}|\b\d{10,}\b|(?:serial(?:no)?|imei|token|password|account)\s*[:= ]\s*\S+/ig,'[redacted]')
 }
 // 每次手动上传都执行详细查询。各组独立降级，采集不修改运行档位。
-export async function collectInfo(read,active=()=>true,deadline=Date.now()+20000){
+export async function collectInfo(read,active=()=>true,deadline=Date.now()+20000,options={}){
     const started=Date.now()
     // 共用截止时刻，预留两次预热、采样和恢复请求的时间。
     const until=deadline-8000
+    const runtime=options.runtime?await collectRuntimeInfo(read,options.dir||'',active,Math.min(2500,Math.max(0,until-Date.now()))):null
     const info=await overview(cmd=>active()?read(cmd):'',until)
+    if(runtime)info.runtime=runtime
     const diag=info.diagnostics
     diag.profile='detailed-v2';diag.timeouts=[];diag.failed=[]
     let section='hardware'
@@ -706,5 +708,232 @@ export async function probeFps(sh, setFps, driveRedraw) {
         if(out.referenceOnly)out.reason='set_unconfirmed' 
         out.ok = true
     } catch (_) { out.err = stage }
+    return out
+}
+
+// Passive 1.1.0 evidence. Never load fpsctl, call a debug socket, change FPS or read raw
+// commands/environment/network/device identifiers. Each fixed group has output/time caps.
+const RUNTIME_STATE = [
+    'echo RUNTIME110=1',
+    'echo "BOOT=$(head -c 40 /proc/sys/kernel/random/boot_id 2>/dev/null)"',
+    'echo "UP=$(head -c 64 /proc/uptime 2>/dev/null)"',
+    'echo "LOAD=$(head -c 32 /proc/loadavg 2>/dev/null | cut -d" " -f1-3)"',
+    'grep -E "^(MemAvailable|SwapFree|Dirty):" /proc/meminfo 2>/dev/null | head -n 3',
+    'echo "WAKE=$(head -c 24 /sys/power/wakeup_count 2>/dev/null)"',
+    'echo "IRQ=$(head -c 16 /sys/power/pm_wakeup_irq 2>/dev/null)"',
+    'echo "SLEEP=$(head -c 80 /sys/power/mem_sleep 2>/dev/null)"',
+    'echo "SCREEN=$(head -c 24 /tmp/.screen_state 2>/dev/null)"',
+    'for key in success fail failed_freeze failed_prepare failed_suspend failed_resume; do',
+    ' f=/sys/power/suspend_stats/$key; [ -r "$f" ] && echo "SUSPEND_$key=$(head -c 20 "$f" 2>/dev/null)"',
+    'done',
+    'set -- $(pidof miniapp 2>/dev/null); echo "PROCESSES=$#"; p=$1',
+    'case "$p" in ""|*[!0-9]*) ;; *)',
+    ' echo "PID=$p"',
+    ' if [ -r /proc/$p/stat ]; then',
+    '  IFS= read -r line < /proc/$p/stat; rest=${line##*) }; set -- $rest; echo "PROCESS_STATE=$1"; echo "START_TICKS=${20}"',
+    ' fi',
+    ' grep -E "^(VmRSS|Threads):" /proc/$p/status 2>/dev/null | head -n 2',
+    ' ;; esac'
+].join('\n')
+
+function runtimeDir(dir){return typeof dir==='string' && /^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/data$/.test(dir)}
+function receiptCommand(dir){
+    if(!runtimeDir(dir))return ''
+    return [
+        'echo RECEIPTS110=1',
+        'cd '+dir+' || exit 1',
+        'for f in target_fps model_mode layout_mode extreme_mode hold.status smooth.state resume.pending resume.ok; do',
+        ' [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || continue',
+        ' echo "FILE=$f"; head -c 192 "$f" 2>/dev/null; echo',
+        'done',
+        // Only a presence/executable flag; hook contents and script command bodies stay private.
+        'for f in boot.sh smooth.sh; do',
+        ' if [ -f "$f" ] && [ ! -L "$f" ]; then if [ -x "$f" ]; then echo "$f=executable"; else echo "$f=present"; fi; else echo "$f=missing"; fi',
+        ' if [ "$f" = boot.sh ] && [ -f "$f" ] && [ ! -L "$f" ]; then',
+        '  head -c 160 "$f" 2>/dev/null | grep -Eo "HOLD108 PenScheduler [0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}" | head -n 1',
+        ' fi',
+        'done',
+        'for name in hold smooth; do',
+        ' f=$name.lock; if [ -f "$f" ] && [ ! -L "$f" ]; then',
+        ' inode=$(stat -c %i "$f" 2>/dev/null); echo "LOCK_$name=$inode"',
+        // /proc/locks gives current owner PID without acquiring/releasing the helper lock.
+        '  case "$inode" in ""|*[!0-9]*) ;; *) awk -v i="$inode" -v n="$name" \'$2=="FLOCK" && $6 ~ (":" i "$") {print "LOCKPID_" n "=" $5; exit}\' /proc/locks 2>/dev/null;; esac',
+        ' fi',
+        'done',
+        'for f in /userdisk/skip_re/skip_login.sh /userdata/skip_re/skip_login.sh; do',
+        ' [ -f "$f" ] && [ -r "$f" ] || continue',
+        ' echo "HOOK_PRESENT=1"',
+        ' [ -x "$f" ] && echo "HOOK_EXEC=1"',
+        ' h=$(readlink -f "$f" 2>/dev/null); case "$h" in /userdisk/*|/userdata/*) echo "HOOK_TARGET=data";; *) echo "HOOK_TARGET=other";; esac',
+        ' attrs=$(lsattr -d "$f" 2>/dev/null); attrs=${attrs%% *}',
+        ' case "$attrs" in *i*) echo "HOOK_IMMUTABLE=1";; esac',
+        ' case "$attrs" in *a*) echo "HOOK_APPEND=1";; esac',
+        ' n=$(grep -Fxc "[ -x '+dir+'/boot.sh ] && '+dir+'/boot.sh &" "$f" 2>/dev/null); echo "HOOK_MATCHES=$n"',
+        ' if [ "$n" = 1 ]; then echo "HOOK_ENTRY=1"; fi',
+        'done'
+    ].join('\n')
+}
+// Never return raw kernel/app log lines, addresses, paths, tickets, notes or native stack data.
+// The scan is bounded to tails of fixed log sources; pstore file names never leave the device.
+const TRACE_STATE = [
+    'echo TRACE110=1',
+    'scan(){',
+    ' LC_ALL=C awk \'BEGIN{IGNORECASE=1} {',
+    ' s=tolower($0);',
+    ' if(s ~ /^dmesg_rc=[0-9]+$/){split(s,a,"=");printf "read_ok=%d\\n",a[2]==0;next}',
+    ' if(s ~ /kernel panic|not syncing/) panic++;',
+    ' if(s ~ /out of memory|oom-kill|killed process/) oom++;',
+    ' if(s ~ /segfault|segmentation fault/) segfault++;',
+    ' if(s ~ /watchdog|soft lockup|hard lockup/) watchdog++;',
+    ' if(s ~ /suspend entry|pm: suspend/) suspend++;',
+    ' if(s ~ /suspend exit|pm: resume/) resume++;',
+    ' if(index(s,"i/o error") || s ~ /read-only file system|no space left/) storage++;',
+    ' if(s ~ /[[]ps(109|110)?[]]/ && s ~ /fail|error|timeout/) app_failure++;',
+    ' } END{printf "panic=%d\\noom=%d\\nsegfault=%d\\nwatchdog=%d\\nsuspend=%d\\nresume=%d\\nstorage=%d\\napp_failure=%d\\n",panic,oom,segfault,watchdog,suspend,resume,storage,app_failure}\'',
+    '}',
+    'if command -v dmesg >/dev/null 2>&1; then',
+    ' echo SOURCE=kernel_current',
+    ' (dmesg 2>/dev/null; echo "DMESG_RC=$?") | tail -c 16384 | { scan; }',
+    'fi',
+    'n=0; for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* /proc/last_kmsg; do',
+    ' [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || continue',
+    ' n=$((n+1)); [ "$n" -le 3 ] || break',
+    ' echo SOURCE=previous_boot; tail -c 16384 "$f" 2>/dev/null | scan',
+    'done',
+    'for f in /userdata/applog/YD_PEN_APP.log.1 /userdata/applog/YD_PEN_APP.log; do',
+    ' [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || continue',
+    ' echo SOURCE=app_log; tail -c 16384 "$f" 2>/dev/null | scan',
+    'done'
+].join('\n')
+
+function runtimeNumber(raw,max=Number.MAX_SAFE_INTEGER){
+    if(!/^\d{1,16}$/.test(String(raw)))return null
+    const n=Number(raw);return Number.isSafeInteger(n)&&n<=max?n:null
+}
+function parseRuntime(raw){
+    const out={}
+    for(const line of raw.split('\n')){
+        const m=/^([A-Za-z_]+)=(.*)$/.exec(line)
+        if(m){
+            const k=m[1],v=m[2]
+            if(k==='BOOT' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(v))out.boot_id=v
+            if(k==='UP' && /^\d{1,10}(?:\.\d{1,2})? \d{1,12}(?:\.\d{1,2})?$/.test(v))out.uptime_s=Number(v.split(' ')[0])
+            if(k==='LOAD' && /^\d{1,5}\.\d{1,2} \d{1,5}\.\d{1,2} \d{1,5}\.\d{1,2}$/.test(v))out.loadavg=v.split(' ').map(Number)
+            if(k==='PROCESS_STATE' && /^[RSDZTtIXPW]$/.test(v))out.process_state=v
+            if(k==='SCREEN' && /^screen_on=[01]$/.test(v))out.screen_on=v==='screen_on=1'
+            if(k==='SLEEP'){
+                const mode=/(?:^|\s)\[(s2idle|shallow|deep)\](?:\s|$)/.exec(v)
+                if(mode)out.sleep_mode=mode[1]
+            }
+            const map={WAKE:'wakeup_count',IRQ:'wakeup_irq',PID:'pid',START_TICKS:'start_ticks',PROCESSES:'process_count'}
+            if(map[k] && runtimeNumber(v,k==='PID'?4194304:undefined)!==null)out[map[k]]=Number(v)
+            if(/^SUSPEND_(success|fail|failed_freeze|failed_prepare|failed_suspend|failed_resume)$/.test(k)&&runtimeNumber(v)!==null){
+                if(!out.suspend)out.suspend={};out.suspend[k.slice(8)]=Number(v)
+            }
+        }
+        const mem=/^(MemAvailable|SwapFree|Dirty|VmRSS|Threads):\s+(\d{1,12})(?: kB)?$/.exec(line)
+        if(mem){const names={MemAvailable:'mem_available_kb',SwapFree:'swap_free_kb',Dirty:'dirty_kb',VmRSS:'rss_kb',Threads:'threads'};out[names[mem[1]]]=Number(mem[2])}
+    }
+    return out
+}
+function parseReceipts(raw){
+    const out={settings:{},receipts:{},scripts:{},locks:{},hook:{present:false,entry:false}}
+    let file=''
+    for(const line of raw.split('\n')){
+        if(line.startsWith('FILE=')){file=line.slice(5);continue}
+        const script=/^(boot|smooth)\.sh=(missing|present|executable)$/.exec(line)
+        if(script){out.scripts[script[1]]=script[2];file='';continue}
+        const version=/^HOLD108 PenScheduler (\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(line)
+        if(version){out.scripts.hold_version=version[1];file='';continue}
+        if(line==='HOOK_PRESENT=1'){out.hook.present=true;file='';continue}
+        if(line==='HOOK_ENTRY=1'){out.hook.entry=true;file='';continue}
+        const lock=/^(LOCK|LOCKPID)_(hold|smooth)=(\d{1,16})$/.exec(line)
+        if(lock && runtimeNumber(lock[3],lock[1]==='LOCKPID'?4194304:undefined)!==null){
+            if(!out.locks[lock[2]])out.locks[lock[2]]={}
+            out.locks[lock[2]][lock[1]==='LOCK'?'inode':'owner_pid']=Number(lock[3]);file='';continue
+        }
+        const attr=/^HOOK_(EXEC|IMMUTABLE|APPEND)=1$/.exec(line)
+        if(attr){out.hook[{EXEC:'executable',IMMUTABLE:'immutable',APPEND:'append_only'}[attr[1]]]=true;file='';continue}
+        const matches=/^HOOK_MATCHES=(\d{1,4})$/.exec(line)
+        if(matches){out.hook.matches=(out.hook.matches||0)+Number(matches[1]);file='';continue}
+        const target=/^HOOK_TARGET=(data|other)$/.exec(line)
+        if(target){out.hook.target_partition=target[1];file='';continue}
+        if(file==='target_fps' && /^(10|20|30|45|48|60)$/.test(line))out.settings.target_fps=Number(line)
+        if(file==='model_mode' && /^(auto|A|B|C|D)$/.test(line))out.settings.model_mode=line
+        if(file==='layout_mode' && /^(auto|landscape|portrait)$/.test(line))out.settings.layout_mode=line
+        if(file==='extreme_mode' && /^(0|1)$/.test(line))out.settings.extreme_mode=line==='1'
+        let m
+        if(file==='hold.status' && (m=/^(\d{1,7})-(\d{1,16}) ([01])$/.exec(line)) && runtimeNumber(m[1],4194304)!==null && runtimeNumber(m[2])!==null)out.receipts.hold={pid:Number(m[1]),start_ticks:Number(m[2]),ok:m[3]==='1'}
+        if(file==='smooth.state' && (m=/^(\d{1,7})-(\d{1,16}) ([ABC]) (10|20|30|45|48|60) ([01]) (\d{1,10}) ([01])$/.exec(line)) && runtimeNumber(m[1],4194304)!==null && runtimeNumber(m[2])!==null)out.receipts.smooth={pid:Number(m[1]),start_ticks:Number(m[2]),model:m[3],fps:Number(m[4]),extreme:m[5]==='1',actual:Number(m[6]),hot:m[7]==='1'}
+        if(['resume.pending','resume.ok'].includes(file) && (m=/^(\d{1,7})-(\d{1,16}) (10|20|30|45|48|60)(?: (\d{1,3}) (\d{1,3}))? [a-f0-9-]{36}$/.exec(line)) && runtimeNumber(m[1],4194304)!==null && runtimeNumber(m[2])!==null)out.receipts[file==='resume.ok'?'restore_ok':'restore_pending']={pid:Number(m[1]),start_ticks:Number(m[2]),fps:Number(m[3]),...(m[4]?{interval_ms:Number(m[4]),previous_fps:Number(m[5])}:{})}
+    }
+    return out
+}
+function parseTraces(raw){
+    const sources={};let target
+    for(const line of raw.split('\n')){
+        const group=/^SOURCE=(kernel_current|previous_boot|app_log)$/.exec(line)
+        if(group){target=sources[group[1]]||(sources[group[1]]={samples:0,counts:{}});target.samples++;continue}
+        const readable=/^read_ok=([01])$/.exec(line)
+        if(target && readable)target.read_ok=readable[1]==='1'
+        const count=/^(panic|oom|segfault|watchdog|suspend|resume|storage|app_failure)=(\d{1,6})$/.exec(line)
+        if(target && count)target.counts[count[1]]=(target.counts[count[1]]||0)+Number(count[2])
+    }
+    return {sources,kind:'signature_counts_only',previous_boot_available:!!sources.previous_boot}
+}
+function holdEventsCommand(dir){
+    if(!runtimeDir(dir))return ''
+    return ['echo EVENTS110=1','cd '+dir+' || exit 1',
+        'for f in hold.events.1 hold.events; do',
+        ' [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || continue',
+        ' echo EVENTS_SOURCE=$f; tail -c 6144 "$f" 2>/dev/null | tail -n 48',
+        'done'].join('\n')
+}
+function parseHoldEvents(raw){
+    const out={events:[],sources:[],limit:64,boot_verified:false};let source=''
+    for(const line of raw.split('\n')){
+        const marker=/^EVENTS_SOURCE=(hold\.events(?:\.1)?)$/.exec(line)
+        if(marker){source=marker[1];out.sources.push(source);continue}
+        const m=/^(\d{1,12}) (start|sleep|wake|resume-gap|desktop|apply-ok|apply-failed|stop) (none|\d{1,7}-\d{1,16}) (0|10|20|30|45|48|60)$/.exec(line)
+        if(!m || !source)continue
+        const event={at_s:Number(m[1]),name:m[2],fps:Number(m[4])}
+        if(m[3]!=='none'){
+            const [pid,ticks]=m[3].split('-').map(Number)
+            if(!Number.isSafeInteger(ticks) || pid<1 || pid>4194304)continue
+            event.pid=pid;event.start_ticks=ticks
+        }
+        out.events.push(event)
+    }
+    out.events=out.events.slice(-out.limit)
+    return out
+}
+export async function collectRuntimeInfo(read,dir='',active=()=>true,budget=2500){
+    const until=Date.now()+Math.max(0,Math.min(2500,budget)),out={schema:1,missing:[],failed:[],timeouts:[]}
+    for(const [name,command,parse] of [['state',RUNTIME_STATE,parseRuntime],['helpers',receiptCommand(dir),parseReceipts],['helper_events',holdEventsCommand(dir),parseHoldEvents],['traces',TRACE_STATE,parseTraces]]){
+        if(!command || !active() || Date.now()>=until){out.missing.push(name);continue}
+        try{
+            const remaining=Math.max(1,Math.min(until-Date.now(),name==='state'?600:name==='helpers'?800:600)),seconds=Math.max(1,Math.ceil(remaining/1000))
+            const quoted="'"+command.replace(/'/g,"'\\''")+"'"
+            const wrapped='if command -v timeout >/dev/null 2>&1; then timeout '+seconds+' /bin/sh -c '+quoted+'; else echo DIAG_UNAVAILABLE; fi 2>/dev/null | head -c 8193'
+            const raw=await bounded(read(wrapped),remaining)
+            if(!active()){out.missing.push(name);continue}
+            if(typeof raw!=='string' || !raw.trim() || raw.length>8192){out.failed.push(name);continue}
+            const marker={state:'RUNTIME110=1',helpers:'RECEIPTS110=1',helper_events:'EVENTS110=1',traces:'TRACE110=1'}[name]
+            if(!raw.split('\n').includes(marker)){out.failed.push(name);continue}
+            out[name]=parse(raw.replace(/\r/g,''))
+            if(name==='state' && !out[name].boot_id)out.missing.push('boot_id')
+            if(name==='traces' && !Object.keys(out[name].sources).length)out.missing.push('trace_sources')
+            if(name==='traces' && out[name].sources.kernel_current && out[name].sources.kernel_current.read_ok===false)out.missing.push('kernel_log')
+            if(name==='helper_events' && !out[name].sources.length)out.missing.push('hold_event_files')
+        }catch(e){out[e && e.message==='timeout'?'timeouts':'failed'].push(name)}
+    }
+    if(out.state && out.helpers){
+        for(const key of Object.keys(out.helpers.receipts)){
+            const receipt=out.helpers.receipts[key]
+            receipt.matches_process=receipt.pid===out.state.pid && receipt.start_ticks===out.state.start_ticks
+            // Receipts have no boot ID in 1.0.9; a process match alone cannot prove same boot.
+            receipt.boot_verified=false
+        }
+    }
     return out
 }

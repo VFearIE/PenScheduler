@@ -64,14 +64,17 @@
         <div class="between"><div v-for="m in metrics" :key="m.k" class="stat"><text class="small">{{ m.t }}</text><text class="num">{{ battery[m.k] }}{{ m.u }}</text></div></div>
       </div>
       <div class="card about" :style="cardStyle(4)">
-        <scroller class="thanks" :style="aboutStyle('thanks')" scroll-direction="vertical" show-scrollbar="true">
-          <div class="thanksContent">
-            <text class="thanksTitle">特别鸣谢</text>
-            <text class="thanksName">56dz: 适配了X6P等一系列B类设备，并对P5等C类设备帧率调节路径实现有重要帮助</text>
-            <text class="thanksName">nval: PB浏览器项目证明了P5上能够实现APP内60帧，渲染路径对于本项目有启发性</text>
-            <text class="thanksName">小恒: OpenFalcon 项目证明了 P5上可以实现一定体系下的60帧，源码对于掌握P5的渲染流程有着重要帮助</text>
-          </div>
-        </scroller>
+        <div class="thanksPanel" :style="aboutStyle('thanks')">
+          <div class="thanksHeader"><text class="thanksTitle">特别鸣谢</text><text class="thanksCount">{{ credits.length }} 位贡献者</text></div>
+          <scroller class="thanksScroll" scroll-direction="vertical" show-scrollbar="true">
+            <div class="thanksContent">
+              <div v-for="person in credits" :key="person.name" class="thanksItem">
+                <text class="thanksPerson">{{ person.name }}</text>
+                <text class="thanksDetail">{{ person.detail }}</text>
+              </div>
+            </div>
+          </scroller>
+        </div>
         <div class="aboutWrap">
             <div class="aboutRow">
                 <div class="aboutIcon" :style="aboutStyle('aboutIcon')">
@@ -79,7 +82,7 @@
                 </div>
                 <div class="aboutMain">
                     <text class="aboutName" :style="aboutStyle('aboutName')">笔上调度</text>
-                    <text class="aboutVer">版本号：{{ appVersion }}</text>
+                    <text class="aboutVer" @click="tapVersion">版本号：{{ appVersion }}</text>
                 </div>
             </div>
             <div class="aboutMeta" :style="aboutStyle('aboutMeta')">
@@ -98,6 +101,36 @@
       </div>
     </div>
   </scroller>
+  <div v-if="modal === 'assist'" class="assistRoot" :class="assistCompact ? 'assistCompact' : ''" :style="pageStyle">
+    <div class="assistHead" :style="assistHeaderStyle"><div class="motionBack" @click="closeAssist"><text class="motionArrow">&lt;</text></div><text class="motionTitle">开发者协助远程</text></div>
+    <div class="assistBody" :style="assistBodyStyle">
+      <div class="assistDetails" :style="assistDetailStyle">
+        <text v-if="assistConnected" class="assistCaption">配对码</text>
+        <text v-if="assistConnected" class="assistCode" :style="assistCodeStyle">{{ assistCode }}</text>
+        <text class="assistStatus">{{ assistStatus }}</text>
+      </div>
+      <div class="assistControl" :style="assistControlStyle">
+        <div v-if="assistConnected" class="assistDuration">
+          <text class="assistTime">剩余 {{ assistClock }}</text>
+          <div class="assistMeter"><div class="assistFill" :style="assistRemainingStyle"></div></div>
+          <div class="between"><text class="small">0 分钟</text><text class="small">120 分钟</text></div>
+        </div>
+        <div class="assistActions" :style="assistActionsStyle">
+          <div v-if="!assistConnected" class="btn assistButton primary" :style="assistButtonStyle" @click="generateAssist"><text class="white">{{ assistPending ? '正在连接' : '生成配对码' }}</text></div>
+          <div v-if="assistConnected" class="btn assistButton" :style="assistButtonStyle" @click="renewAssist"><text class="label">续期</text></div>
+          <div v-if="assistConnected || assistPending" class="btn assistButton rose" :style="assistButtonStyle" @click="cancelAssist"><text class="label red">取消连接</text></div>
+        </div>
+        <text v-if="assistFeedback" class="assistFeedback">{{ assistFeedback }}</text>
+      </div>
+    </div>
+    <div v-if="assistBusy" class="mask" :style="pageStyle" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
+      <div class="sheet entered" :style="{width:(sw>370?340:sw-28)+'px'}">
+        <text class="title">{{ assistBusy === '续期' ? '正在续期' : assistBusy }}</text>
+        <text class="desc">等待服务器确认…</text>
+        <div class="progress"><div class="progressBar" :style="{width:assistProgress+'%'}"></div></div>
+      </div>
+    </div>
+  </div>
   <div v-if="modal === 'scene'" class="sceneRoot" :style="pageStyle">
     <div v-if="sceneShown" class="sceneSurface" :style="pageStyle">
       <scroller class="sceneList" :style="{width:sceneW+'px',height:sh+'px'}" scroll-direction="vertical" show-scrollbar="false">
@@ -138,7 +171,7 @@
       </div>
     </div>
   </div>
-  <div class="mask" v-if="modal && modal !== 'motion' && modal !== 'scene'" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
+  <div class="mask" v-if="modal && modal !== 'motion' && modal !== 'scene' && modal !== 'assist'" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
     <div class="sheet" :style="sheetStyle" :class="entered ? 'entered' : ''">
       <div v-if="modal === 'result'" class="verdict" :class="checkState === 'yes' ? 'verdictYes' : (checkState === 'no' ? 'verdictNo' : 'verdictUnknown')">
         <text class="verdictText" :style="{fontSize: sw < 280 ? '19px' : '23px'}">{{ title }}</text>
@@ -167,7 +200,10 @@
             <text class="label">B类 · 代表机型：X6P、P6</text><text class="modelHint">适用于较早推出的 RK3562 机型，平台为 Melon、Olive</text>
           </div>
           <div class="choice" :style="modelChoiceStyle" :class="modelMode === 'C' ? 'currentChoice' : ''" @click="setModel('C')">
-            <text class="label">C类 · 代表机型：P5、X3S</text><text class="modelHint">适用于采用 RK3566 方案的特殊机型或低端机型</text>
+            <text class="label">C类 · 代表机型：P5</text><text class="modelHint">适用于采用 RK3566 方案的特殊机型或低端机型</text>
+          </div>
+          <div class="choice" :style="modelChoiceStyle" :class="modelMode === 'D' ? 'currentChoice' : ''" @click="setModel('D')">
+            <text class="label">D类 · 暂不支持类 · 代表机型：X3S</text><text class="modelHint">因为特殊原因暂时无法适配的设备，等待开发者适配</text>
           </div>
         </div>
         <div v-if="modal === 'ann'"><text class="small">{{ annLoading ? '正在刷新…' : annTime }}</text><text class="desc">{{ annText || '暂无公告' }}</text><text v-if="annError" class="note red">{{ annError }}</text></div>

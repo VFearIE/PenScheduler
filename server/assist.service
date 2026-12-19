@@ -1,0 +1,34 @@
+# Isolated service only; no change to existing penlog process/storage.
+# Install under /etc/systemd/system/penassist.service after staging validation.
+[Unit]
+Description=PenScheduler opt-in developer assistance broker
+After=network.target
+
+[Service]
+Type=simple
+User=penassist
+Group=penassist
+WorkingDirectory=/opt/penassist
+EnvironmentFile=/etc/penassist/operator.env
+ExecStart=/usr/bin/python3 /opt/penassist/assist.py --port 3101
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+LimitCORE=0
+MemoryMax=192M
+TasksMax=40
+
+[Install]
+WantedBy=multi-user.target

@@ -1,6 +1,6 @@
 {
-  "version": "1.0.9",
-  "artifact": "PenScheduler-1.0.9.amr",
+  "version": "1.1.0",
+  "artifact": "PenScheduler-1.1.0.amr",
   "published": false,
   "models": {
     "A": [
@@ -14,7 +14,9 @@
       "P6"
     ],
     "C": [
-      "P5",
+      "P5"
+    ],
+    "D": [
       "X3S"
     ]
   },

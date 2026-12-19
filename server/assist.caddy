@@ -1,0 +1,20 @@
+# Replace ONLY log.676767767.xyz block; preserve all other sites.
+# Preserve path prefix (handle, NOT handle_path).
+log.676767767.xyz {
+    handle /assist/* {
+        request_body {
+            max_size 68KB
+        }
+        reverse_proxy 127.0.0.1:3101 {
+            header_up X-Forwarded-Proto https
+            header_up X-Real-IP {remote_host}
+        }
+    }
+    handle {
+        reverse_proxy 127.0.0.1:3100
+    }
+    encode gzip
+    request_body {
+        max_size 512KB
+    }
+}

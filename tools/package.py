@@ -21,10 +21,15 @@ if P('src/'+so_fps).is_file():
     data[so_fps]=b
     sos.append(so_fps)
 assert all(data[k][0]==1 for k in js)
-assert b'PSBENCH' not in data[js[1]] and b'QA10' not in data[js[1]] and b'REVQA' not in data[js[1]] and b'HOLD108' in data[js[1]] and b'PS109' in data[js[1]] and b'driveFlip' in data[js[1]]
+assist_stage=P(os.environ.get('ASSIST_STAGE','.build/assist'))
+assets=['assist-device','assist-ca.pem']
+for name in assets:data[name]=(assist_stage/name).read_bytes()
+assert data['assist-device'][:5]==b'\x7fELF\x02' and struct.unpack_from('<HH',data['assist-device'],16)==(2,183)
+assert b'BEGIN CERTIFICATE' in data['assist-ca.pem']
+assert b'PSBENCH' not in data[js[1]] and b'QA10' not in data[js[1]] and b'REVQA' not in data[js[1]] and b'HOLD108' in data[js[1]] and b'PS110' in data[js[1]] and b'driveFlip' in data[js[1]]
 assert data['app_icon.png']==P('app_icon.png').read_bytes() and any(k.startswith('images/') for k in data)
-assert all(k in js+sos+['app_icon.png'] or k.startswith('images/') for k in data)
-m['cert']={k:{'size':len(data[k]),'md5':hashlib.md5(data[k]).hexdigest()} for k in js+sos}
+assert all(k in js+sos+assets+['app_icon.png'] or k.startswith('images/') for k in data)
+m['cert']={k:{'size':len(data[k]),'md5':hashlib.md5(data[k]).hexdigest()} for k in js+sos+assets}
 data['manifest.json']=json.dumps(m,ensure_ascii=False,separators=(',',':')).encode()
 out=P(appid+'.'+v+'.amr'); tmp=out.with_suffix('.building')
 with ZipFile(tmp,'w',compression=ZIP_STORED) as z:

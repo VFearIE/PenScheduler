@@ -1,9 +1,12 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),cp=require('node:child_process')
 const read=p=>fs.readFileSync(p,'utf8')
-const source=['core','startup','page','actions','network','lifecycle'].map(name=>read(`view/${name}.js`)).join('\n').replace(/^import .+$/gm,'').replace('export default','const root=').replace('/*HOLD_SOURCE*/null',JSON.stringify(read('view/hold.sh')))
+const source=['core','journal','assist','startup','page','actions','network','lifecycle'].map(name=>read(`view/${name}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'const root=').replace('/*HOLD_SOURCE*/null',JSON.stringify(read('view/hold.sh')))
 const fixture=fs.mkdtempSync('/tmp/penscheduler-')
 const d='/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/data', hook=fixture+'/userdisk/skip_re/skip_login.sh', logs=fixture+'/userdata/applog'
-for(const dir of [fixture+d,logs,fixture+'/userdisk/skip_re'])fs.mkdirSync(dir,{recursive:true})
+for(const dir of [fixture+d,logs,fixture+'/userdisk/skip_re',fixture+'/bin'])fs.mkdirSync(dir,{recursive:true})
+// Attribute operations belong to the validated startup transaction and stay synthetic.
+fs.writeFileSync(fixture+'/bin/lsattr','#!/bin/sh\nprintf \'%s %s\\n\' ----i---------e------- "$2"\n',{mode:0o755})
+fs.writeFileSync(fixture+'/bin/chattr','#!/bin/sh\n[ "$2" = "'+hook+'" ] || [ "$2" = "'+hook+'.real" ] || exit 1\nprintf \'%s\\n\' "$1" >> "'+fixture+'/attrs"\n',{mode:0o755})
 const tick=()=>new Promise(r=>setImmediate(r))
 const trace=[],calls=[],levels=[]
 let denied=false, fail=false, hide=false, device, post=0
@@ -16,17 +19,20 @@ async function execute(cmd){
   }
   if(cmd.includes('api/announcement'))return '{"text":"公告","updated_at":"2026-12-13 11:00"}'
   if(cmd.includes('api/upload')){post++;trace.push(JSON.parse(read(fixture+d+'/upload.json')));return '{"ok":true,"id":"123"}\n200'}
+  if(cmd.startsWith('get_pcba_version'))return 'RK3562_Y02_V0'
   if(cmd.startsWith('cat /etc/'))return '{"screen":{"width":936,"height":280,"direction":270}}'
   if(cmd.startsWith('head -1 /sys/'))return '280x936'
   if(cmd.startsWith('for i in 0'))return 'C0=1008000\nC2=1400000\ncapacity=85\ncurrent_now=-305000'
   if(cmd.includes('setsid /bin/sh') && cmd.includes('confirmed(){') && !cmd.includes('HOLD108'))return denied?'':'STARTED'
-  assert.ok(!/\breboot\b|\bpoweroff\b|\bmount\b|\bchattr\b|\bkill\b/.test(cmd.includes('HOLD108')?cmd.split("printf %s '")[0]:cmd))
+  const startupAttrs=cmd.includes('restore_i=0; restore_a=0; committed=0') && cmd.includes('line=') && cmd.includes('tag=')
+  assert.ok(!/\breboot\b|\bpoweroff\b|\bmount\b|\bkill\b/.test(cmd.includes('HOLD108')?cmd.split("printf %s '")[0]:cmd))
+  assert.ok(!/\bchattr\b/.test(cmd)||startupAttrs,'attributes only in validated startup transaction')
   const safe=cmd.replace(/\/user(disk|data)\//g,(_,x)=>fixture+'/user'+x+'/')
-  const result=cp.spawnSync('sh',['-c',safe],{encoding:'utf8',cwd:fixture})
+  const result=cp.spawnSync('sh',['-c',safe],{encoding:'utf8',cwd:fixture,env:{...process.env,PATH:fixture+'/bin:'+process.env.PATH}})
   return result.stdout.trim().replaceAll(fixture,'')
 }
 const env={setTimeout,clearTimeout,setInterval,clearInterval,console,$dataDir:d.replace('/data/','//data/')+'/',aboutIconImg:'',UPLOAD_SECRET:'test',utf8:String,toHex:String,hmacSha256:()=>'',collectInfo:async()=>({app:{},fps:{}}),require:n=>{if(n==='global')throw Error();return {Shell:{execAsync:async cmd=>({output:await execute(cmd),code:-1})}}},probeFps:async(sh,set,drive)=>{if(!await set(10))return {ok:false};drive(true);if(fail)throw Error();await set(60);return {ok:true,effective:true,ticks10:12,ticks60:36,ratio:3}}}
-vm.runInNewContext(source+'\nthis.api={root,readings,readScreen,startup,startupText,setStartup,save,dataPath,logKB}',env)
+vm.runInNewContext(source+'\nthis.api={root,readings,readScreen,startup,startupText,setStartup,save,dataPath,logKB,nativeSafety}',env)
 const {root,readings,readScreen,startup,startupText,setStartup,save,dataPath,logKB}=env.api
 async function main(){
   assert.equal(dataPath(),d);env.$dataDir='/unknown';assert.equal(dataPath(),'');env.$dataDir=d
@@ -35,6 +41,7 @@ async function main(){
   const p=device=Object.assign(root.data(),root.methods)
   for(const [k,get] of Object.entries(root.computed))Object.defineProperty(p,k,{get})
   await root.mounted.call(p);assert.equal(p.modal,'model');await p.setModel('auto');assert.equal(read(fixture+d+'/model_mode'),'auto');assert.equal(p.modal,'layout');assert(!p.isPortraitV);assert.equal(p.cores.length,2);assert.equal(p.cores[1].id,'2');assert.equal(p.battery.current,-305)
+  assert.equal(env.api.nativeSafety().blocked,false);assert.equal(env.api.nativeSafety().cls,'A')
   await p.setLayoutMode('portrait');assert(p.isPortraitV);assert.equal(read(fixture+d+'/layout_mode'),'portrait');p.chooseLayout();await p.setLayoutMode('auto');assert(!p.isPortraitV)
   assert.equal(p.battery.temp,'–');assert.equal(p.battery.capacity,85)
   console.log('PASS first run, layout, rotation, missing battery fields and sparse CPUs')
@@ -62,6 +69,7 @@ async function main(){
     assert(await setStartup(d,false,48));assert.equal((await startup(d)).active,false)
   }
   assert(fs.lstatSync(hook).isSymbolicLink());assert.equal(read(hook),initial);assert.equal(read(hook).split('# [笔上调度]').length,1)
+  const attrs=read(fixture+'/attrs').trim().split('\n');assert(attrs.includes('-i'));assert(attrs.includes('+i'));assert(attrs.every(op=>['-i','+i'].includes(op)))
   fs.appendFileSync(hook,'\n# [笔上调度]\ntrue\n');assert.equal((await startup(d)).match,'0/0')
   console.log('PASS startup read-only, protected file, three cycles, third party preserved, ambiguous marker')
   for(const f of ['YD_PEN_APP.log.0','YD_PEN_APP.log.12','YD_PEN_APP.log.0.1','YD_PEN_APP.log','other.log.1'])fs.writeFileSync(logs+'/'+f,'data')

@@ -15,7 +15,35 @@ p=$(pidof miniapp); case "$p" in ''|*[!0-9]*) exit 1;; esac
 read -r stat < /proc/$p/stat || exit 1; set -- $stat
 [ "$p-\${22}" = "$stamp" ] && [ "$(cat target_fps)" = "$target" ] || exit 1
 case "$(cat model_mode)" in auto|C) ;; *) exit 1;; esac
-case "$(get_pcba_version)" in Almond_V0|Cherry-3566_V0|RK3566_Cherry_V0) ;; *) exit 1;; esac
+forced=0
+if [ "$(cat model_mode 2>/dev/null)" = C ] && [ "$(cat model_route_v110 2>/dev/null)" = C ]; then forced=1; fi
+if [ "$forced" != 1 ]; then
+case "$(get_pcba_version)" in Almond_V0) ;; *) exit 1;; esac
+# Automatic restoration requires the verified P5 native layout.
+awk '$6 ~ /\\/libfalcon.*\\.so/ && (NF!=6 || $6 !~ /^\\/(usr\\/)?lib\\/libfalcon\\.so$/) {bad=1} END{exit bad}' /proc/$p/maps || exit 1
+lib=$(awk '$2 ~ /^r.x/ && $6 ~ /^\\/(usr\\/)?lib\\/libfalcon\\.so$/ && NF==6 {print $6}' /proc/$p/maps | sort -u)
+case "$lib" in /lib/libfalcon.so|/usr/lib/libfalcon.so) ;; *) exit 1;; esac
+inode=$(stat -Lc %i "$lib" 2>/dev/null) || exit 1
+awk -v lib="$lib" -v inode="$inode" '$6==lib && $2 ~ /^r.x/ && $5==inode && NF==6 {ok=1} END{exit !ok}' /proc/$p/maps || exit 1
+hash=$(md5sum "$lib" 2>/dev/null) || exit 1; hash=\${hash%% *}
+[ "$hash" = 1605307879cae1d5038e9289e3231302 ] || exit 1
+awk '$6 ~ /\\/libjsapi_fpsctl.*\\.so/ && !(NF==6 || (NF==7 && $7=="(deleted)")) {bad=1} END{exit bad}' /proc/$p/maps || exit 1
+mods=$(awk '$6 ~ /\\/libjsapi_fpsctl.*\\.so/ {print $6}' /proc/$p/maps | sort -u)
+for f in $mods; do
+    case "$f" in /userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/[ab]/libs/libjsapi_fpsctl*.so|/userdisk/miniapp/data/mini_app/pkg/8001910000000099/[ab]/libs/libjsapi_fpsctl*.so|/userdata/miniapp/data/mini_app/pkg/8001910000000099/[ab]/libs/libjsapi_fpsctl*.so|/userdata/secondary/miniapp/data/mini_app/pkg/8001910000000099/[ab]/libs/libjsapi_fpsctl*.so) ;; *) exit 1;; esac
+    records=$(awk -v lib="$f" '$6==lib && $3=="00000000" && (NF==6 || (NF==7 && $7=="(deleted)")) {print $1 ":" $5}' /proc/$p/maps)
+    [ -n "$records" ] || exit 1
+    for record in $records; do
+        mapped=\${record%%:*}; expected_inode=\${record#*:}
+        source=$f
+        if [ -r /proc/$p/map_files/$mapped ]; then source=/proc/$p/map_files/$mapped; fi
+        mi=$(stat -Lc %i "$source" 2>/dev/null) || exit 1
+        [ "$mi" = "$expected_inode" ] || exit 1
+        mh=$(dd if="$source" bs=1 skip=1824 count=2816 2>/dev/null | md5sum) || exit 1; mh=\${mh%% *}
+        [ "$mh" = "58405d5e55a0c65bd5d59cbf36c58736" ] || exit 1
+    done
+done
+fi
 `
         const req=await shell(validate+'echo "$stamp $target $ticket"')
         if(!/^\d+-\d+ (10|20|30|45|48|60) [a-f0-9-]{36}$/.test(req))return

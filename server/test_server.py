@@ -21,19 +21,22 @@ class Contract(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.password = secrets.token_urlsafe()
         self.key = secrets.token_hex()
-        self.state = State({'PENLOG_SECRET': self.key, 'PENLOG_ADMIN_PASSWORD': self.password}, Path(temp.name))
+        self.state = State({'PENLOG_SECRET': self.key, 'PENLOG_ADMIN_PASSWORD': self.password,'PENLOG_SSH_PASSWORD':'independent-test','PENLOG_TURNSTILE_SITE_KEY':'prod-site','PENLOG_TURNSTILE_SECRET_KEY':'prod-secret'}, Path(temp.name))
+        self.state.shell.verify=lambda proof,action:proof=='test-proof'
         self.store = self.state.store
         self.store.page = ROOT / 'admin.html'
 
-    def call(self, path, data=None, token=None, status=200, delta=0):
+    def call(self, path, data=None, token=None, status=200, delta=0, cookie=None):
         # 通过真实 HTTP 解析器，仅 mock 传输层。
         method = 'GET' if data is None else 'POST'
         body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
         if data is None:
             body = b''
         head = [f'{method} {path} HTTP/1.0', f'Content-Length: {len(body)}']
+        if method=='POST':head += ['Content-Type: application/json','Origin: https://log.676767767.xyz']
         if token:
             head.append('Authorization: Bearer ' + token)
+        if cookie:head.append('Cookie: '+cookie)
         if path == '/api/upload':
             stamp = str(1800000000 + delta)
             signature = hmac.digest(self.key.encode(), body + stamp.encode(), 'sha256').hex()
@@ -47,10 +50,11 @@ class Contract(unittest.TestCase):
         self.assertEqual(int(headers.split()[1]), status)
         self.assertIn(f'Content-Length: {len(payload)}'.encode(), headers)
         self.assertIn(b'Cache-Control: no-store', headers)
+        self.last_headers=headers
         return payload if path == '/admin' else json.loads(payload)
 
     def login(self):
-        return self.call('/admin/api/login', {'password': self.password})['token']
+        return self.call('/admin/api/login', {'password': self.password,'turnstile_token':'test-proof'})['token']
 
     def test_no_defaults(self):
         for name in ('PENLOG_SECRET', 'PENLOG_ADMIN_PASSWORD'):
@@ -74,7 +78,7 @@ class Contract(unittest.TestCase):
         self.assertEqual(record['data'], json.loads(raw))
         row, = self.call('/admin/api/logs', token=token)['logs']
         self.assertEqual(row, dict(id=lid, day=record['received_at'][:10], received_at=record['received_at'],
-                                   model='X7 Pro', board='RK3562_Y02_V0', vrefresh=60, app_version='中文'))
+                                   model='X7 Pro', board='RK3562_Y02_V0', vrefresh=60, app_version='中文',user_fps=0,probe_ratio=None,probe_effective=None))
 
     def test_partial(self):
         for data in ({'app': {}}, {'hardware': None}, {'hardware': {'board': '未登记'}}):
@@ -117,14 +121,38 @@ class Contract(unittest.TestCase):
         self.assertEqual(Handler.client_ip(req), '192.0.2.1')
 
     def test_expiry(self):
-        with patch('server.time.monotonic', return_value=10) as clock:
-            token = self.login()
+        with patch('server.time.time',return_value=1800000000) as clock:
+            token=self.state.login(self.password)
             self.assertTrue(self.state.authorized(token))
-            clock.return_value += 7 * 86400
+            clock.return_value+=168*3600-1
+            self.assertTrue(self.state.authorized(token))
+            clock.return_value+=1
             self.assertFalse(self.state.authorized(token))
-            self.state.allow('/api/upload', 'local')
             self.assertFalse(self.state.sessions)
 
+    def test_cookie_persistence_and_logout(self):
+        token=self.login()
+        for attr in (b'HttpOnly',b'Secure',b'SameSite=Strict',b'Max-Age=604800'):self.assertIn(attr,self.last_headers)
+        cookie='__Host-penlog_admin='+token
+        self.assertTrue(self.call('/admin/api/session',cookie=cookie)['ok'])
+        with patch('server.time.time',return_value=1800000001):
+            restored=State({'PENLOG_SECRET':self.key,'PENLOG_ADMIN_PASSWORD':self.password},self.store.logs.parent.parent)
+            self.assertTrue(restored.authorized(token))
+        self.assertNotIn(token,self.state.session_file.read_text())
+        self.assertEqual(self.state.session_file.stat().st_mode&0o777,0o600)
+        self.call('/admin/api/logout',{},cookie=cookie)
+        self.assertIn(b'Max-Age=0',self.last_headers)
+        self.call('/admin/api/session',cookie=cookie,status=401)
+    def test_exact_board_group_pagination_and_cache(self):
+        for n in range(31):self.store.append({'hardware':{'board':'Board_A'},'fps':{'user_set_fps':60,'probe':{'ratio':2.67,'effective':True}}})
+        self.store.append({'hardware':{'board':'Board_A '}})
+        groups=self.store.groups();self.assertEqual({r['board']:r['count'] for r in groups},{'Board_A':31,'Board_A ':1})
+        first=self.store.log_page('Board_A',limit=25);second=self.store.log_page('Board_A',first['next'],25)
+        self.assertEqual((len(first['logs']),len(second['logs'])),(25,6))
+        self.assertTrue(first['has_more']);self.assertFalse(second['has_more'])
+        self.assertFalse(set(r['id'] for r in first['logs'])&set(r['id'] for r in second['logs']))
+        self.assertEqual(first['logs'][0]['probe_ratio'],2.67)
+        with patch('server.read',side_effect=AssertionError('cached summaries should not reparse JSON')):self.assertEqual(len(list(self.store.index())),32)
     def test_collision(self):
         rows = [{'app': {'version': i}} for i in range(12)]
         with patch('server.secrets.randbelow', return_value=0), ThreadPoolExecutor(4) as pool:

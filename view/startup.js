@@ -41,14 +41,26 @@ async function editHook(hook,dir,on){
 if [ "$on" = 1 ]; then mkdir -p "\${p%/*}" || exit 1
 elif [ ! -e "$p" ] && [ ! -L "$p" ]; then echo OK; exit 0; fi
 ${resolveHook}
+attrs=; restore_i=0; restore_a=0; committed=0
 if [ -f "$h" ]; then
     attrs=$(lsattr -d "$h" 2>/dev/null || true)
-    case "\${attrs%% *}" in *i*|*a*) [ "$on" = 0 ] && echo OK; exit 0;; esac
+    case "\${attrs%% *}" in *i*) restore_i=1;; esac
+    case "\${attrs%% *}" in *a*) restore_a=1;; esac
 fi
 umask 077
 exec 8<"\${h%/*}" && flock -n 8 || exit 1
 t=$(mktemp "$h.ps.XXXXXX") || exit 1
-trap 'rm -f "$t"' EXIT
+cleanup(){
+    rc=$?
+    trap - EXIT HUP INT TERM
+    if [ "$restore_a" = 1 ]; then chattr +a "$h" 2>/dev/null || rc=1; fi
+    if [ "$restore_i" = 1 ]; then chattr +i "$h" 2>/dev/null || rc=1; fi
+    rm -f "$t"
+    if [ "$committed" = 1 ] && [ "$rc" = 0 ]; then echo OK; fi
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 insert(){ if [ "$on" = 1 ]; then printf '%s\\n%s\\n' "$tag" "$line"; fi; }
 rewrite(){
     first=1; pending=; cr=$(printf '\\r')
@@ -74,15 +86,22 @@ rewrite(){
 }
 if [ -f "$h" ]; then
     before=$(cksum < "$h") || exit 1
+    [ ! -L "$h.ps-backup" ] && [ ! -d "$h.ps-backup" ] || exit 1
+    if [ ! -e "$h.ps-backup" ]; then cp -p "$h" "$h.ps-backup" || exit 1; fi
     cp -p "$h" "$t" && rewrite < "$h" > "$t" || exit 1
-    if cmp -s "$h" "$t" && { [ "$on" = 0 ] || [ -x "$h" ]; }; then echo OK; exit 0; fi
+    if cmp -s "$h" "$t" && { [ "$on" = 0 ] || [ -x "$h" ]; }; then committed=1; exit 0; fi
     if [ "$on" = 1 ]; then chmod u+x "$t" || exit 1; fi
 else
     [ "$on" = 1 ] || { echo OK; exit 0; }
     rewrite </dev/null > "$t" && chmod 755 "$t" || exit 1
 fi
 if [ -n "$before" ]; then [ "$(cksum < "$h")" = "$before" ] || exit 1; else [ ! -e "$h" ] || exit 1; fi
-[ "$(readlink -f "$p")" = "$h" ] && sh -n "$t" && mv -f "$t" "$h" && echo OK`
+[ "$(readlink -f "$p")" = "$h" ] && sh -n "$t" || exit 1
+if [ "$restore_i" = 1 ]; then chattr -i "$h" || exit 1; fi
+if [ "$restore_a" = 1 ]; then chattr -a "$h" || exit 1; fi
+if [ -n "$before" ]; then [ "$(cksum < "$h")" = "$before" ] || exit 1; fi
+mv -f "$t" "$h" || exit 1
+committed=1`
     return await sh(cmd)==='OK'
 }
 // The lifecycle still calls this 1.0.8 hook. C is now gated by the native probe.
@@ -113,12 +132,14 @@ trap 'rm -f "$t"' EXIT
 printf %s ${quote(script)} > "$t" && sh -n "$t" && chmod 700 "$t" && mv -f "$t" smooth.sh && echo OK`)==='OK'
 }
 async function gpuCeiling(dir){
+    if(nativeSafety().blocked)return 0
     if(!dir||!SMOOTH_SOURCE)return 0
     const result=await sh(`cd ${dir} || exit 1
 /bin/sh -c ${quote(SMOOTH_SOURCE.replace('__DIR__',dir))} probe probe`)
     return /^\d{7,10}$/.test(result)?Math.round(Number(result)/1e6):0
 }
 async function smoothPolicy(dir,f,cls,extreme){
+    if(nativeSafety().blocked)return false
     if(!dir||!SMOOTH_SOURCE)return false
     if(extreme===undefined)extreme=(await load(dir,'extreme_mode'))==='1'
     if(extreme && cls!=='C'){
@@ -242,7 +263,8 @@ async function setStartup(dir,on,fps,cls='A'){
         return stopped && removed && cleared
     }
     if(!LEVELS.includes(fps))return false
-    if(cls==='C' && !/^(Almond_V0|Cherry-3566_V0|RK3566_Cherry_V0)$/.test(await sh('get_pcba_version 2>/dev/null | head -1')))return false
+    if(nativeSafety().blocked || (nativeClass(cls) && (!nativeSafety().allowed || nativeSafety().cls!==cls)))return false
+    if(cls==='C' && !nativeSafety().override && !/^(Almond_V0|Cherry-3566_V0|RK3566_Cherry_V0)$/.test(await sh('get_pcba_version 2>/dev/null | head -1')))return false
     if(await sh('command -v flock >/dev/null && command -v setsid >/dev/null && echo TOOLS')!=='TOOLS')return false
     if(!await setLevel(fps,cls)||!await save(dir,'target_fps',String(fps)))return false
     if(cls==='B' && !await syncCfgMount(dir,fps))return false

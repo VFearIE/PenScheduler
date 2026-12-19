@@ -1,3 +1,11 @@
+        diagnosticEvent(name,data){
+            if(typeof journalFor==='function')try{return journalFor(this).event(name,data)}catch(_){}
+            return false
+        },
+        async diagnosticFlush(){
+            if(typeof journalFor==='function')try{return await journalFor(this).flush()}catch(_){}
+            return false
+        },
         hint(text,ms){this.uploadText=text;this.later('hint',()=>{this.uploadText=HINT},ms||6000)},
         async announcement(silent){
             if(!this.ready||this.annLoading||this.pendingFps||this.busy||!this.visible||this.dead||(this.modal && this.modal!=='ann')) return
@@ -62,31 +70,50 @@
             const ts=String(Math.floor(Date.now()/1000))
             const sig=toHex(hmacSha256(utf8(UPLOAD_SECRET),utf8(body+ts)))
             const args=' -w "\\n%{http_code}" -X POST '+HOST+'/api/upload -H "Content-Type: application/json" -H "X-Signature: '+sig+'" -H "X-Timestamp: '+ts+'" --data-binary @'+dir+'/upload.json 2>/dev/null'
-            let timedOut=false
-            this.later('upload',()=>{timedOut=true;this.info('上传超时','尚未确认服务器是否收到日志。')},30000)
+            const started=Date.now()
+            let timedOut=false,recorded=false
+            const result=(ok,stage,reason,status)=>{
+                if(recorded)return
+                recorded=true
+                this.diagnosticEvent('upload.result',{ok,stage,reason,status,duration_ms:Date.now()-started})
+                this.diagnosticFlush()
+            }
+            this.later('upload',()=>{timedOut=true;result(false,'send','timeout');this.info('上传超时','尚未确认服务器是否收到日志。')},30000)
             try {
                 let res=await sh('curl -s -m 12'+args+'; rc=$?; if [ "$rc" = 6 ] || [ "$rc" = 7 ]; then echo; echo DNS; fi')
-                if(!timedOut && !this.dead && res.endsWith('000\nDNS')) res=await sh('curl -s -m 16 '+RESOLVE+args)
-                if(timedOut||this.dead) return
+                if(!timedOut && !this.dead && res.endsWith('000\nDNS')){
+                    this.diagnosticEvent('upload.result',{ok:false,stage:'fallback',reason:'network'})
+                    res=await sh('curl -s -m 16 '+RESOLVE+args)
+                }
+                if(timedOut||this.dead){result(false,'send',timedOut?'timeout':'interrupted');return}
                 const lines=res.split('\n'), code=lines.pop()
                 let j={};try{j=JSON.parse(lines.join('\n'))}catch(_){}
+                const status=/^[1-5]\d\d$/.test(code)?Number(code):0
                 if(code==='200'&&j.ok===true) {
+                    result(true,'response',undefined,status)
                     const msg='上传成功 · 编号 '+String(j.id||'').slice(0,32)
                     this.dismiss();this.hint(msg,30000)
-                }else this.info('上传未完成',code==='429'?'上传频繁，请稍后再试。':'请检查网络连接或稍后重试。')
-            }finally {clearTimeout(this._jobs.upload)}
+                }else {
+                    result(false,'response',status?'http':'network',status)
+                    this.info('上传未完成',code==='429'?'上传频繁，请稍后再试。':'请检查网络连接或稍后重试。')
+                }
+            }catch(_){result(false,'send','exception');throw Error('upload_failed')}
+            finally {clearTimeout(this._jobs.upload)}
         },
         doUploadLog(){return this.run('upload',async()=>{
             const dir=this.dir,epoch=this.session,started=Date.now()
             const deadline=started+20000
-            if(!dir){this.info('无法上传','应用数据目录不可用');return}
+            if(!dir){this.diagnosticEvent('upload.result',{ok:false,stage:'init',reason:'unavailable'});this.info('无法上传','应用数据目录不可用');return}
+            this.diagnosticEvent('upload.begin',{stage:'collect'})
+            if(typeof journalFor==='function')try{await journalFor(this).init()}catch(_){}
             this.stage='8%';this.show('wait','准备诊断信息','采集适配数据并测试两档负载，请保持屏幕静止。')
-            const info=await collectInfo(sh,()=>!this.dead && this.session===epoch,deadline)
-            if(this.session!==epoch){this.dismiss();return}
+            const info=await collectInfo(sh,()=>!this.dead && this.session===epoch,deadline,{runtime:true,dir})
+            if(this.session!==epoch){this.diagnosticEvent('upload.cancel',{stage:'collect'});this.dismiss();return}
             info.app.version=APP_VERSION;info.client_time=new Date().toISOString()
             this.message='正在自动测试 10 档和 60 档，请保持屏幕静止。'
             const before=this.fps
             const probe=await this.measure(false,deadline)
+            this.diagnosticEvent('restore.result',{fps:before,model:modelClass(this),ok:!this.restoreError,stage:'probe'})
             if(info.diagnostics){
                 const board=String((info.hardware||{}).board||'')
                 info.diagnostics.total_ms=Date.now()-started
@@ -106,15 +133,19 @@
                     info.engine.setrender_ok=null;info.engine.setrender_resp='not tested'
                 }
             }
-            if(this.session!==epoch){this.dismiss();return}
+            if(this.session!==epoch){this.diagnosticEvent('upload.cancel',{stage:'probe'});this.dismiss();return}
             this.suppText='';this.imeHint=''
             this.show('note',this.restoreError?'原档恢复未确认，请重新选档':probe.referenceOnly?'调档未确认，可提交参考数据':probe.ok?'补充说明':'检测未完成，可提交诊断')
             const send=await new Promise(resolve=>{this._resolve=resolve})
-            if(!send || this.dead || !this.visible){this.suppText='';return}
+            if(!send || this.dead || !this.visible){this.suppText='';this.diagnosticEvent('upload.cancel',{stage:'send'});await this.diagnosticFlush();return}
+            // The optional user_note remains explicitly user supplied and compatible with 1.0.9.
+            // It never enters the persistent journal or passive system evidence.
             if(this.suppText.trim())info.user_note=this.suppText.trim().slice(0,200)
             this.suppText=''
+            await this.diagnosticFlush()
+            if(typeof journalFor==='function')try{info.events=journalFor(this).snapshot()}catch(_){}
             const body=JSON.stringify(info)
-            if(!await save(dir,'upload.json',body)){this.info('上传未完成','无法保存本次诊断数据。');return}
+            if(!await save(dir,'upload.json',body)){this.diagnosticEvent('upload.result',{ok:false,stage:'save',reason:'io'});await this.diagnosticFlush();this.info('上传未完成','无法保存本次诊断数据。');return}
             try {
                 this.stage='95%';this.show('wait','正在上传','正在等待服务器确认…')
                 await this.send(body,dir)

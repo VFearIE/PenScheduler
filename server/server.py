@@ -1,6 +1,7 @@
 """PenLog 兼容候选。单进程，配置仅在启动时加载。"""
 import hashlib
 import hmac
+import http.cookies
 import ipaddress
 import json
 import os
@@ -12,16 +13,28 @@ import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse,parse_qs
+
+import shell_admin
 
 BASE = Path('/opt/penlog')
 MAX_BODY = 256 * 1024
 DAY = 86400
+ADMIN_COOKIE='__Host-penlog_admin'
+ADMIN_TTL=168*3600
+
+def request_token(headers):
+    bearer=headers.get('Authorization','')
+    if bearer.startswith('Bearer ') and bearer[7:].strip():return bearer[7:].strip()
+    try:
+        jar=http.cookies.SimpleCookie();jar.load(headers.get('Cookie',''))
+        return jar[ADMIN_COOKIE].value if ADMIN_COOKIE in jar else ''
+    except http.cookies.CookieError:return ''
 ZONE = timezone(timedelta(hours=8))
 MODELS = {
     'RK3562_Y02_V0': 'X7 Pro', 'RK3562_Y03_V0': 'X7',
     'RK3562_Y07_V0': 'X7P 长续航', 'RK3562_Melon_V0': 'X6P',
-    'RK3562_Olive_V0': '答疑笔 space one', 'RK3562_Orange_V0': '答疑笔 space X',
+    'RK3562_Olive_V0': 'P6', 'RK3562_Orange_V0': '答疑笔 space X',
     'RK3326_Y05_V0': '听力宝 Y05', 'Cherry-3566_V0': 'X3S', 'RK3566_Cherry_V0': 'X3S (Cherry)',
     'Almond_V0': 'P5', 'RK3562_Melon_pro_V0': 'X6 Pro (Melon Pro)',
 }
@@ -61,6 +74,7 @@ class Store:
         self.logs = base / 'data/logs'
         self.ann = base / 'data/announcement.json'
         self.page = base / 'static/admin.html'
+        self.index_lock=threading.RLock();self.index_cache={};self.index_rows=[];self.index_signature=None
 
     def announcement(self, text=None):
         if text is not None:
@@ -98,20 +112,40 @@ class Store:
         return None
 
     def index(self):
-        def mapping(value):
-            return value if isinstance(value, dict) else {}
+        def mapping(v):return v if isinstance(v,dict) else {}
+        with self.index_lock:
+            paths=sorted(self.logs.glob('????-??-??/*.json'),reverse=True)
+            signature=[]
+            for path in paths:
+                try:st=path.stat();signature.append((str(path),st.st_mtime_ns,st.st_size))
+                except OSError:continue
+            if signature==self.index_signature:return iter(self.index_rows.copy())
+            current={};rows=[]
+            for filename,modified,size in signature:
+                cached=self.index_cache.get(filename)
+                if cached and cached[:2]==(modified,size):row=cached[2]
+                else:
+                    try:
+                        obj=read(Path(filename));data=mapping(obj.get('data'));hw=mapping(data.get('hardware'));fps=mapping(data.get('fps'));probe=mapping(fps.get('probe'));board=hw.get('board') if isinstance(hw.get('board'),str) else ''
+                        row=dict(id=obj.get('id'),day=Path(filename).parent.name,received_at=obj.get('received_at'),model=MODELS.get(board,board or '未知机型'),board=board,vrefresh=hw.get('vrefresh'),app_version=mapping(data.get('app')).get('version'),user_fps=fps.get('user_set_fps') or fps.get('recorded_fps') or 0,probe_ratio=probe.get('ratio'),probe_effective=probe.get('effective'))
+                    except (OSError,ValueError,RecursionError):continue
+                current[filename]=(modified,size,row);rows.append(row)
+            self.index_signature=signature;self.index_cache=current;self.index_rows=rows
+            return iter(rows.copy())
 
-        for path in sorted(self.logs.glob('????-??-??/*.json'), reverse=True):
-            try:
-                row = read(path)
-            except (ValueError, OSError, RecursionError):
-                continue
-            data = mapping(row.get('data'))
-            hw = mapping(data.get('hardware'))
-            board = hw.get('board') if isinstance(hw.get('board'), str) else ''
-            yield dict(id=row.get('id'), day=path.parent.name, received_at=row.get('received_at'),
-                       model=MODELS.get(board, board or '未知机型'), board=board,
-                       vrefresh=hw.get('vrefresh'), app_version=mapping(data.get('app')).get('version'))
+    def groups(self):
+        groups={}
+        for row in self.index():
+            board=row['board']
+            if board not in groups:groups[board]={'board':board,'model':row['model'],'count':0,'latest':row.get('received_at'),'latest_id':row['id']}
+            groups[board]['count']+=1
+        return list(groups.values())
+
+    def log_page(self,board,before='',limit=25):
+        rows=[r for r in self.index() if r['board']==board]
+        page=[r for r in rows if not before or str(r['id'])<before][:limit+1]
+        more=len(page)>limit;page=page[:limit]
+        return {'logs':page,'total':len(rows),'has_more':more,'next':str(page[-1]['id']) if more else ''}
 
 
 class State:
@@ -124,8 +158,14 @@ class State:
         self.store = Store(base)
         self.lock = threading.Lock()
         self.sessions = {}
+        self.session_file=base/'data/admin-sessions.json'
+        try:
+            persisted=read(self.session_file)
+            if persisted.get('credential')==self.admin.hex():self.sessions={k:float(v) for k,v in persisted.get('sessions',{}).items() if re.fullmatch('[a-f0-9]{64}',k) and isinstance(v,(int,float)) and time.time()<v<=time.time()+ADMIN_TTL}
+        except (OSError,ValueError,TypeError):pass
         self.hits = {}
         self.next_gc = 0
+        self.shell = shell_admin.Shell(env, str(base), self.authorized)
 
     def allow(self, route, ip):
         window = 3600 if route == '/api/upload' else 300
@@ -133,7 +173,7 @@ class State:
             now = time.monotonic()
             if now >= self.next_gc:
                 self.hits = {k: v for k, v in self.hits.items() if v[-1] > now}
-                self.sessions = {k: v for k, v in self.sessions.items() if v > now}
+                self.sessions = {k: v for k, v in self.sessions.items() if v > time.time()}
                 self.next_gc = now + 60
             key = (route, ip)
             active = [exp for exp in self.hits.get(key, ()) if exp > now]
@@ -147,15 +187,23 @@ class State:
             return None
         token = secrets.token_urlsafe(24)
         with self.lock:
-            self.sessions[token] = time.monotonic() + DAY * 7
+            self.sessions={k:v for k,v in self.sessions.items() if v>time.time()}
+            if len(self.sessions)>=128:self.sessions.pop(min(self.sessions,key=self.sessions.get))
+            self.sessions[hashlib.sha256(token.encode()).hexdigest()] = time.time()+ADMIN_TTL
+            self.persist_sessions()
         return token
 
+    def persist_sessions(self):
+        save(self.session_file,{'credential':self.admin.hex(),'sessions':self.sessions},replace=True)
+        self.session_file.chmod(0o600)
+
     def authorized(self, token, revoke=False):
+        key=hashlib.sha256(token.encode()).hexdigest()
         with self.lock:
-            until = self.sessions.get(token, 0)
-            if revoke:
-                self.sessions.pop(token, None)
-            return until > time.monotonic()
+            until=self.sessions.get(key,0)
+            if revoke or (until and until<=time.time()):
+                self.sessions.pop(key,None);self.persist_sessions()
+            return until>time.time()
 
 
 class Rejected(Exception):
@@ -173,6 +221,16 @@ class Handler(BaseHTTPRequestHandler):
         self.state = self.server.state
         self.store = self.state.store
         self.route = urlparse(self.path).path
+        self.response_headers={}
+        if self.command=='POST' and self.route.startswith('/admin/'):
+            try:self.state.shell.check_origin(self)
+            except shell_admin.Error as err:self._reject_origin=err
+            else:self._reject_origin=None
+        else:self._reject_origin=None
+        if self._reject_origin:
+            self.send_error(403,'Origin rejected');return
+        if self.state.shell.handle(self):
+            return
         try:
             response = self.get() if self.command == 'GET' else self.post()
             code = 200
@@ -181,12 +239,17 @@ class Handler(BaseHTTPRequestHandler):
             response = {'error': message}
             if self.route == '/api/upload':
                 response['ok'] = False
+        except shell_admin.Error as err:
+            code,response=err.code,{'error':err.message}
         except OSError:
             code, response = 503, {'ok': False, 'error': 'service unavailable'}
         html = isinstance(response, bytes)
         content = response if html else encode(response)
         self.send_response(code)
-        self.send_header('Content-Type', ('text/html' if html else 'application/json') + '; charset=utf-8')
+        content_type='text/html' if html else 'application/json'
+        if self.route=='/admin/ssh-ui.js':content_type='text/javascript'
+        if self.route=='/admin/ssh-ui.css':content_type='text/css'
+        self.send_header('Content-Type', content_type + '; charset=utf-8')
         self.send_header('Content-Length', str(len(content)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
@@ -195,13 +258,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', '*')
         if html:
             self.send_header('X-Frame-Options', 'DENY')
+        for key,value in self.response_headers.items():self.send_header(key,value)
         self.end_headers()
         self.wfile.write(content)
 
     do_GET = do_POST = handle_api
 
     def require_admin(self, revoke=False):
-        token = self.headers.get('Authorization', '').removeprefix('Bearer ').strip()
+        token = request_token(self.headers)
         if not self.state.authorized(token, revoke):
             raise Rejected(401, 'unauthorized')
 
@@ -210,14 +274,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.store.announcement()
         if self.route == '/health':
             return {'ok': True}
+        if self.route == '/admin/api/security/config':
+            return {'enabled':self.state.shell.configured,'site_key':self.state.shell.sitekey if self.state.shell.configured else '', 'message':'' if self.state.shell.configured else '正在配置安全验证'}
+        if self.route in ('/admin/ssh-ui.js', '/admin/ssh-ui.css'):
+            filename = self.route.rsplit('/', 1)[-1]
+            return (self.store.page.parent / filename).read_bytes()
         if self.route == '/admin':
             try:
                 return self.store.page.read_bytes()
             except FileNotFoundError:
                 raise Rejected(404, 'admin page missing')
-        if self.route == '/admin/api/logs':
+        if self.route=='/admin/api/session':
             self.require_admin()
-            return {'logs': list(self.store.index())}
+            return {'ok':True,'expires_in':max(0,int(self.state.sessions[hashlib.sha256(request_token(self.headers).encode()).hexdigest()]-time.time()))}
+        if self.route=='/admin/api/log-groups':
+            self.require_admin();groups=self.store.groups()
+            return {'groups':groups,'total':sum(r['count'] for r in groups)}
+        if self.route == '/admin/api/logs':
+            self.require_admin();query=parse_qs(urlparse(self.path).query,keep_blank_values=True)
+            if 'board' not in query:return {'logs':list(self.store.index())}
+            board=query['board'][0];before=query.get('before',[''])[0]
+            if len(board)>256 or (before and not re.fullmatch('[0-9]{15}',before)):raise Rejected(400,'invalid cursor')
+            try:limit=max(1,min(50,int(query.get('limit',['25'])[0])))
+            except ValueError:raise Rejected(400,'invalid limit')
+            return self.store.log_page(board,before,limit)
         if self.route.startswith('/admin/api/log/'):
             self.require_admin()
             obj = self.store.detail(self.route[len('/admin/api/log/'):])
@@ -266,6 +346,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Rejected(429, 'too many requests')
         elif self.route == '/admin/api/logout':
             self.require_admin(revoke=True)
+            self.response_headers['Set-Cookie']=ADMIN_COOKIE+'=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict'
             return {'ok': True}
         elif self.route == '/admin/api/announcement':
             self.require_admin()
@@ -286,13 +367,19 @@ class Handler(BaseHTTPRequestHandler):
                 raise Rejected(400, 'missing fields')
             return {'ok': True, 'id': self.store.append(obj)}
         if self.route == '/admin/api/login':
+            self.state.shell.check_origin(self)
+            self.state.shell.require_config()
+            proof=obj.get('turnstile_token','')
+            if not isinstance(proof,str) or not self.state.shell.verify(proof,'penlog-admin'):
+                raise Rejected(403,'人机验证失败')
             pwd = obj.get('password', '')
             if not isinstance(pwd, str):
                 raise Rejected(400, 'bad json')
             token = self.state.login(pwd)
             if not token:
                 raise Rejected(403, 'bad password')
-            return {'ok': True, 'token': token}
+            self.response_headers['Set-Cookie']=ADMIN_COOKIE+'='+token+'; Path=/; Max-Age='+str(ADMIN_TTL)+'; HttpOnly; Secure; SameSite=Strict'
+            return {'ok': True, 'token': token,'expires_in':ADMIN_TTL}
         text = obj.get('text', '')
         if not isinstance(text, str):
             raise Rejected(400, 'bad json')

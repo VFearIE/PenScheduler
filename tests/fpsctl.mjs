@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const read = p => fs.readFileSync(p, 'utf8')
-const src = ['core', 'startup', 'page', 'actions', 'network', 'lifecycle']
+const src = ['core', 'journal', 'startup', 'page', 'actions', 'network', 'lifecycle']
   .map(n => read(`view/${n}.js`))
   .join('\n')
   .replace(/^import .+$/gm, '')
@@ -22,6 +22,7 @@ async function testX6ProFallback() {
 
   const shMock = async cmd => {
     cmds.push(cmd)
+    if(cmd.includes('MODULE=verified'))return 'FALCON=e0f4427dcb628ff5b775b30e9edfda91\nMODULE=verified'
     if(cmd.includes('echo MOUNTED'))return syncedFps ? 'MOUNTED' : ''
     if (cmd.includes('chmod 700') && cmd.includes('HOLD108')) { bootInstalled = true; return 'READY' }
     if (cmd.includes('/setRenderConfig')) {

@@ -1,17 +1,21 @@
 # 正式 AMR 构建
 
-1.0.9 集成 56dz 的 fpsctl，沿用 1.0.8 的 Bridge、服务地址和协议参数。构建不要求秘密注入或私人历史源码包。`src/pages/index/index.vue` 为生成文件，完整输入位于 `view/` 与 `tools/assemble.py`。
+1.1.0 保留 56dz fpsctl 与已验收 Bridge，新增独立静态协助程序。构建不要求秘密注入。`src/pages/index/index.vue` 为生成文件，输入位于 `view/` 与 `tools/assemble.py`。
 
 ```sh
 pnpm install --frozen-lockfile
 python3 tools/quickjs.py --qjsc
 QJSC_PATH="$PWD/.build/quickjs/qjsc" python3 tools/prepare_cli.py
+# aarch64 Alpine/musl 本机使用 cc；其它主机使用 Zig 0.13.0。
+python3 tools/assist_build.py --cc cc --out .build/assist
+# x86_64: python3 -m pip install ziglang==0.13.0
+# python3 tools/assist_build.py --zig /path/to/zig --out .build/assist
 sh build.sh
 ```
 
 使用 Linux、Node.js 22、Python 3.12、pnpm 10.12.4 和系统 C 编译工具。QuickJS 从官方 2020-07-05 源码构建，核对固定 SHA256，禁用 BIGNUM。UI 是 QuickJS 字节码首字节 01。原生库直接使用仓库内已验收的 glibc AArch64 依赖，不重新编译或替换。
 
-最终安装包为 `8001910000000099.1.0.9.amr`，下划线版本文件仅为 CLI 中间包。打包脚本核对版本、四个字节码、图标、原生库哈希，并重新生成及回读六项 manifest cert。
+最终安装包为 `8001910000000099.1.1.0.amr`，下划线文件仅为 CLI 中间包。打包核对四个字节码、两原生库、独立静态 assist-device 和公开 CA，重新生成并回读八项 manifest cert。默认辅助暂存 `.build/assist`，可用 `ASSIST_STAGE` 覆盖，不依赖维护者私有路径。
 
 ## CI 与 Release
 

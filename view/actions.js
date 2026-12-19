@@ -3,6 +3,7 @@
             const live=()=>this.visible && !this.dead && epoch===this.session && this.persistent
             if(!dir||!live()||this.retired||!LEVELS.includes(this.savedFps))return
             const cls=modelClass(this)
+            if(nativeSafety().blocked || (nativeClass(cls) && !nativeSafety().allowed)){this.persistNote='当前固件暂不自动恢复，可上传诊断';return}
             if(this.modal==='model'||this.modal==='modelRisk')return
             const status=await inspectHold(dir,cls)
             if(!live())return
@@ -11,6 +12,7 @@
             if(status==='LIVE' && cls!=='B' && this.hasHook && (cls!=='C'||(probeNativeFps()||{}).fps===this.savedFps)){this.appliedFps=this.savedFps;return}
             if(status==='WAIT' && cls!=='B' && this.hasHook){this.persistNote='等待桌面恢复确认';return}
             const ok=await setStartup(dir,true,this.savedFps,cls)
+            this.event('restore.result',{fps:this.savedFps,model:cls,ok,stage:'recover'})
             if(!live())return
             await this.readStartup()
             if(ok)this.appliedFps=this.savedFps
@@ -22,15 +24,17 @@
             const live=()=>epoch===this.session && !this.dead && this.visible
             if(!live()||!LEVELS.includes(f))return false
             const ok=await setLevel(f,modelClass(this))
+            this.event('fps.apply',{fps:f,target:this.savedFps,model:modelClass(this),stage:'apply',ok})
             if(!live()){this.appliedFps=0;return false}
             if(!ok){
-                if(revision===this.pickRevision)this.info('档位未更改',UNAVAILABLE)
+                if(revision===this.pickRevision)this.info('档位未更改',nativeFailureMessage())
                 return false
             }
             this.appliedFps=f;this.fps=f
             if(revision!==this.pickRevision)return false
             const saved=this.savedFps===f || await save(this.dir,'target_fps',String(f))
             if(!live())return false
+            this.event('setting.change',{setting:'target_fps',before:this.savedFps,after:f,ok:saved})
             if(saved)this.savedFps=f
             if(saved && revision===this.pickRevision && (this.extreme||modelClass(this)==='C'))await smoothPolicy(this.dir,f,modelClass(this),this.extreme)
             if(saved && this.persistent && modelClass(this)==='B' && !await syncCfgMount(this.dir,f)){
@@ -53,6 +57,7 @@
         },
         pickFps(f){
             if(!this.ready||!this.visible||this.dead||this.modal||!LEVELS.includes(f)||(this.busy && this.busy!=='fps'))return
+            if(modelClass(this)==='D'){this.info('暂不支持类',D_CLASS_DESCRIPTION);return false}
             if(this.retired){this.info('已停止适配',this.retired+' 暂无稳定的调帧方式，可使用上传诊断功能。');return}
             if(!this.busy && f===this.appliedFps && f===this.savedFps){this.cancelPick();return}
             this.cancelPick(f)
@@ -87,6 +92,11 @@
         },
         stopDrive(){clearInterval(this._drive);this._drive=null;this.driveOn=false;this.driveFlip=false},
         async measure(retry,deadline=0){
+            if(modelClass(this)==='D'){
+                this.restoreError=false
+                const sample=await probeFps(sh,async()=>false,()=>()=>{})
+                return Object.assign({},sample,{referenceOnly:true,effective:false})
+            }
             if(nativeClass(modelClass(this)) && !probeNativeFps()){
                 this.restoreError=false
                 return {ok:false,err:'native_probe_failed'}
@@ -156,7 +166,8 @@
                 this.checkState==='yes'?'帧率调节可用':'帧率调节不可用'
             let msg=this.checkState==='yes'?'两档负载差异明显。负载比仅反映调节响应。':'本次负载差异不足，建议空闲时再测。'
             if(this.retired)msg=this.retired+' 已停止适配，结果仅供参考。'
-            if(ref)msg='调帧请求未获完整确认，负载比仅供参考。'
+                if(ref)msg='调帧请求未获完整确认，负载比仅供参考。'
+            if(modelClass(this)==='D')msg=D_CLASS_DESCRIPTION+'。检测结果仅供参考，可上传运行日志或使用开发者协助。'
             if(unknown)msg='未取得完整的两档样本，请在前台重试。'
             if(this.restoreError)msg=ref?'调档和恢复未确认，请重新选择原档位。':'请重新选择原档位。'
             console.warn('[PS] probe '+this.t10+'/'+this.t60+' restore='+!this.restoreError)

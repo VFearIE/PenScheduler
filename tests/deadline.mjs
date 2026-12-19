@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
 const read=p=>fs.readFileSync(p,'utf8')
-const code=['core','startup','page','actions','network','lifecycle'].map(n=>read('view/'+n+'.js')).join('\n').replace(/^import .+$/gm,'').replace('export default','this.page=').replace('__VERSION__','1.0.9')
+const code=['core','journal','assist','startup','page','actions','network','lifecycle'].map(n=>read('view/'+n+'.js')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('__VERSION__','1.0.9')
 const lib=await import('data:text/javascript;base64,'+Buffer.from(read('src/lib/report.js')).toString('base64'))
 const hang=()=>new Promise(()=>{})
 async function test(which){
@@ -22,8 +22,10 @@ async function test(which){
    return {output:''}
  }
  const env={...lib,console,setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',require:()=>({Shell:{execAsync:shell}}),collectInfo:async(...args)=>{const data=await lib.collectInfo(...args);diag=data;return data}}
- vm.runInNewContext(code,env)
- const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},dir:'/userdata/miniapp/data/mini_app/pkg/8001910000000099/data',ready:true,fps:48})
+ vm.runInNewContext(code+'\nthis.initialize=initNativeSafety;this.safety=nativeSafety',env)
+ await env.initialize('RK3562_Y02_V0')
+ assert.equal(env.safety().blocked,false)
+ const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},dir:'/userdata/miniapp/data/mini_app/pkg/8001910000000099/data',ready:true,fps:48,autoClass:'A'})
  const started=Date.now(); const pending=p.doUploadLog()
  try{
   while(p.modal!=='note'&&Date.now()-started<20100)await new Promise(r=>setTimeout(r,5))

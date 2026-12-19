@@ -8,9 +8,12 @@
                 if(this.available()){this.autoChecked=true;this.announcement(true)}
             },1000)
         },
-        onShow(){if(!this.dead){this.visible=true;this.resume()}},
+        onShow(){if(!this.dead){this.visible=true;this.event('app.show',{fps:this.fps,target:this.savedFps,persistent:this.persistent});if(this.modal==='assist'){this.ensureAssist();if(this._assist)this._assist.open()}this.resume()}},
         onHide(){
+            this.event('app.hide',{fps:this.fps,target:this.savedFps,pending:!!this.pendingFps})
+            if(this._journal)this._journal.flush().catch(()=>{})
             this.visible=false;this.session++;this.cancelPick();this.stopDrive()
+            if(this._assist)this._assist.close()
             if(this._jobs){clearTimeout(this._jobs.poll);clearTimeout(this._jobs.auto)}
             if(this.modal==='motion'||this.modal==='scene')this.closeMotion()
             if(this.modal==='modelRisk')this.cancelModelWarning()
@@ -19,6 +22,8 @@
         },
         onUnload(){
             if(this.dead)return
+            this.event('app.unload',{fps:this.fps,target:this.savedFps})
+            if(this._journal)this._journal.flush().catch(()=>{})
             this.dead=true;this.onHide();this.finishNote(false)
             if(this._jobs) Object.keys(this._jobs).forEach(k=>clearTimeout(this._jobs[k]))
             try {if(this._uuid)this._gm.closeTextEdit(this._uuid)}catch(_){}
@@ -28,6 +33,8 @@
     },
     async mounted(){
         this._jobs={};this.dir=dataPath();this.initEditor()
+        this._journal=createJournal(sh,this.dir)
+        await this._journal.start(APP_VERSION)
         const screen=readScreen(await sh('cat /etc/miniapp/resources/cfg.json 2>/dev/null || cat /userdata/miniapp/resources/cfg.json 2>/dev/null'))
         this.sw=screen.w;this.sh=screen.h;this.fallback=screen.fps
         const phys=(await sh('head -1 /sys/class/drm/card0-DSI-1/modes 2>/dev/null || for m in /sys/class/drm/card*-*/modes; do [ -s "$m" ] && head -1 "$m" && break; done')).match(/(\d+)x(\d+)/)
@@ -35,6 +42,8 @@
         this.autoPortrait=phys ? +phys[rotated?1:2] > +phys[rotated?2:1]*1.2 : this.sh>this.sw*1.2
         if(this.dead)return
         const board=await sh('get_pcba_version 2>/dev/null | head -1')
+        const dt=await sh('cat /proc/device-tree/model 2>/dev/null | tr -d "\\000"')
+        this._nativeState=await initNativeSafety(board,dt)
         this.retired=retiredBoard(board)
         if(this.dead)return
         const mode=await load(this.dir,'layout_mode')
@@ -48,8 +57,9 @@
         this.ready=true
         if(!this.dir)this.info('存储暂不可用','仅支持临时调节，请检查应用数据目录。')
         else if(!MODES.some(m=>m.id===mode))this.chooseLayout()
+        this.event('app.ready',{fps:this.fps,target:this.savedFps,persistent:this.persistent,hook:this.hasHook,model:modelClass(this)})
         this.resume()
-        console.warn('[PS109] READY '+this.sw+'x'+this.sh+' cores='+this.cores.length+' fps='+this.fps+' persist='+this.persistState+' battery='+this.battery.capacity+' layout='+this.layoutMode)
+        console.warn('[PS110] READY '+this.sw+'x'+this.sh+' cores='+this.cores.length+' fps='+this.fps+' persist='+this.persistState+' battery='+this.battery.capacity+' layout='+this.layoutMode)
     },
     beforeDestroy(){this.onUnload()},
     unmounted(){this.onUnload()}

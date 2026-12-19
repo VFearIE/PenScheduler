@@ -1,16 +1,17 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
-const src=['core','startup','page','actions','network','lifecycle'].map(k=>fs.readFileSync('view/'+k+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace('export default','this.page=')
+const src=['core','journal','assist','startup','page','actions','network','lifecycle'].map(k=>fs.readFileSync('view/'+k+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=')
 const tick=()=>new Promise(r=>setImmediate(r))
-function fixture(){
+async function fixture(){
  const trace=[], writes=[],env={aboutIconImg:'',setTimeout,clearTimeout,setInterval,clearInterval,console,clock:3000,Date:class extends Date{static now(){return env.clock}}}
- vm.runInNewContext(src+'\nsetLevel=n=>new Promise(resolve=>trace.push({n,resolve}));save=(d,k,v)=>new Promise(resolve=>writes.push({v,resolve}))',Object.assign(env,{trace,writes}))
- const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},fps:60,savedFps:60,appliedFps:60,ready:true})
+ vm.runInNewContext(src+'\nthis.initialize=initNativeSafety;this.safety=nativeSafety;setLevel=n=>new Promise(resolve=>trace.push({n,resolve}));save=(d,k,v)=>new Promise(resolve=>writes.push({v,resolve}))',Object.assign(env,{trace,writes}))
+ await env.initialize('RK3562_Y02_V0');assert.equal(env.safety().blocked,false)
+ const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},fps:60,savedFps:60,appliedFps:60,ready:true,autoClass:'A'})
  const display=()=>p.selectedFps||p.fps
  function fire(){clearTimeout(p._jobs.pick);return p.commitPick(p.pickRevision)}
  return {p,trace,writes,env,display,fire}
 }
 async function race(mode){
- const {p,trace,writes,env,display,fire}=fixture()
+ const {p,trace,writes,env,display,fire}=await fixture()
  try{
  p.pickFps(20);assert.equal(display(),20);env.clock+=239;await fire();assert.equal(trace.length,0);env.clock++;const first=fire();assert.equal(trace[0].n,20);assert.equal(display(),20)
  if(mode.startsWith('write')){trace[0].resolve(true);await tick();assert.equal(writes[0].v,'20')}
@@ -26,7 +27,7 @@ async function race(mode){
  }finally{p.onUnload()}
 }
 async function results(){
- const {p,env,display,fire,trace}=fixture();let sends=0,collects=0
+ const {p,env,display,fire,trace}=await fixture();let sends=0,collects=0
  try{
  p.pickFps(10);env.clock+=240;const last=fire();trace[0].resolve(false);await last;assert.equal(display(),60);assert.equal(p.modal,'info');p.dismiss()
  p.dir='fixture';env.collectInfo=async()=>{collects++;return {app:{},fps:{}}};p.send=async()=>{sends++}

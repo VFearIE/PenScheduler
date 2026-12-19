@@ -6,7 +6,7 @@ import { createHash, createHmac } from 'node:crypto'
 const bytes = readFileSync(new URL('../src/lib/report.js', import.meta.url))
 const mod = await import('data:text/javascript;base64,' + bytes.toString('base64'))
 const { sha256, hmacSha256, utf8, toHex, collectInfo, probeFps } = mod
-assert.deepEqual(Object.keys(mod), ['collectInfo','hmacSha256','probeFps','sha256','toHex','utf8'])
+assert.deepEqual(Object.keys(mod), ['collectInfo','collectRuntimeInfo','hmacSha256','probeFps','sha256','toHex','utf8'])
 for (const message of ['', 'abc', '笔上调度𠮷', 'a'.repeat(55), 'b'.repeat(56), 'c'.repeat(128)]) {
     const fixture = 'fixture'.repeat(12)
     assert.equal(toHex(sha256(utf8(message))), createHash('sha256').update(message).digest('hex'))

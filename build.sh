@@ -2,6 +2,13 @@
 set -eu
 cd "$(dirname "$0")"
 export TMPDIR=/tmp
+if [ ! -f "${ASSIST_STAGE:-.build/assist}/assist-device" ]; then
+    if [ "$(uname -m)" = aarch64 ] && command -v cc >/dev/null; then
+        python3 tools/assist_build.py --cc cc --out "${ASSIST_STAGE:-.build/assist}"
+    else
+        python3 tools/assist_build.py --out "${ASSIST_STAGE:-.build/assist}"
+    fi
+fi
 node tests/page.cjs
 node tests/report.mjs
 python3 tools/assemble.py

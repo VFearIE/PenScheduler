@@ -4,6 +4,7 @@ node_modules/
 .falcon_/
 .falcon_tmp/
 *.amr
+admin-ui-preview/
 *.building
 __pycache__/
 *.pyc
