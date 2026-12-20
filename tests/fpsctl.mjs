@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const read = p => fs.readFileSync(p, 'utf8')
-const src = ['core', 'journal', 'startup', 'speaker', 'page', 'actions', 'network', 'lifecycle']
+const src = ['core', 'journal', 'startup', 'speaker', 'reset', 'desktop', 'page', 'actions', 'network', 'lifecycle']
   .map(n => read(`view/${n}.js`))
   .join('\n')
   .replace(/^import .+$/gm, '')

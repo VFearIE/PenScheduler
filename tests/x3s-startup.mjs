@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 const read=p=>fs.readFileSync(p,'utf8')
-const src=['core','journal','assist','startup','speaker','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n')
+const src=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n')
  .replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=')
  .replace('/*HOLD_SOURCE*/null',JSON.stringify(read('view/hold.sh')))
  .replace('/*SMOOTH_SOURCE*/null',JSON.stringify(read('view/smooth.sh')))
@@ -43,7 +43,7 @@ function harness(records,{active=false,allowNative=false,failSave=''}={}){
     if(cmd.includes('/proc/device-tree/model'))return {output:'Rockchip RK3566 Youdao CHERRY LP4 Board'}
     if(cmd.includes('cat /etc/miniapp/resources/cfg.json'))return {output:'{"screen":{"width":800,"height":254,"direction":270}}'}
     if(cmd.includes('head -1 /sys/class/drm'))return {output:'480x800'}
-    const file=new RegExp('^cat '+dir+'/([^ ]+) 2>/dev/null$').exec(cmd)
+    const file=new RegExp('^cat '+dir+'/([^ ]+) 2>/dev/null(?: \\|\\| true)?$').exec(cmd)
     if(file)return {output:records[file[1]]||''}
     if(cmd.startsWith('for p in /userdisk/skip_re/'))return {output:'/userdisk/skip_re/skip_login.sh'}
     if(cmd.startsWith("p='/userdisk/skip_re/skip_login.sh'; b="))return {output:active?'1/1\non':'0/0\noff'}

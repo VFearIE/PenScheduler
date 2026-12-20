@@ -6,6 +6,7 @@ export default {
             appVersion:APP_VERSION, release:RELEASE, aboutIcon:aboutIconImg,
             credits:[{name:'56dz',detail:'适配了X6P等一系列B类设备，并对P5等C类设备帧率调节路径实现有重要帮助'},{name:'Magniswan',detail:'为无声模式实现提供了基础框架'},{name:'nval',detail:'PB浏览器项目证明了P5上能够实现APP内60帧，渲染路径对于本项目有启发性'},{name:'小恒',detail:'OpenFalcon 项目证明了 P5上可以实现一定体系下的60帧，源码对于掌握P5的渲染流程有着重要帮助'}],
             assistConnected:false,assistPending:false,assistCode:'',assistStatus:'未连接',assistRemaining:0,assistBusy:'',assistProgress:8,assistFeedback:'',
+            rebootChoice:'',resetLeft:15,resetBlocked:false,resetStep:'',
             sceneX:0,sceneY:0,sceneShown:false,sceneSpring:false,
             motionStats:'',motionRates:'',motionShown:false,motionMode:0,motionX:0,motionY:0,
             pendingModel:'',riskLeft:5,modelMode:'auto',autoClass:'未知',modelTitle:'自动',
@@ -23,6 +24,9 @@ export default {
         }
     },
     computed:{
+        desktopReloadWarning(){return DESKTOP_RELOAD_WARNING},
+        rebootOptionStyle(){const space=Math.max(144,Math.min(860,this.sh-112));return {height:px(Math.floor((space-16)/2)),marginBottom:'8px'}},
+        silentReadout(){return this.silentState==='已启用'?'启用':this.silentState==='已关闭'?'关闭':this.silentState==='暂不支持'?'不支持':'待确认'},
         silentDescription(){return SILENT_WARNING},
         silentWarning(){return SILENT_WARNING_RED},
         silentIconStyle(){return {width:px(this.isPortraitV?44:62),height:px(this.isPortraitV?44:62)}},
@@ -62,9 +66,11 @@ export default {
         stripStyle(){return {flexDirection:this.isPortraitV?'column':'row'}},
         tapSize(){return {height:px(this.isPortraitV || this.sh>=280 ? 40 : 33)}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
-        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'?500:340,this.sw-18))}},
+        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
+            if(this.modal==='rebootChoice')return {height:px(Math.max(144,Math.min(860,this.sh-112)))}
+            if(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))return {height:px(Math.min(160,Math.max(56,this.sh-(this.action==='reset'?180:110))))}
             if(this.modal==='motionMenu')return {height:px(98)}
             if(this.modal==='model')return {height:px(Math.min(this.sw<440?336:208,this.sh-74))}
             if(this.modal==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
@@ -96,7 +102,7 @@ export default {
                 this.assistStatus=s.status;this.assistRemaining=s.remaining
             }})
         },
-        closeAssist(){if(this._assist)this._assist.close();this.dismiss()},
+        closeAssist(){if(this.assistBusy)return;if(this._assist)this._assist.close();this.dismiss()},
         async prepareAssist(){
             if(!this.dir)return false
             const currentWorkspace=typeof $workspace!=='undefined'?String($workspace).replace(/\/+$/,''):''
@@ -125,17 +131,17 @@ echo READY`
             return ok
         },
         async assistOperation(name,fn){
-            if(this.assistBusy||this.assistPending)return false
+            if(this.assistBusy||(this.assistPending&&name!=='正在断开'))return false
             this.assistBusy=name;this.assistProgress=8;this.assistFeedback=''
             const pulse=()=>{if(!this.assistBusy)return;this.assistProgress=Math.min(91,this.assistProgress+Math.max(1,(93-this.assistProgress)/7));this.later('assistProgress',pulse,180)}
             this.later('assistProgress',pulse,180)
-            try{const ok=await fn();this.assistFeedback=ok?(name==='续期'?'已续期至 120 分钟':name==='取消连接'?'连接已取消':'连接请求已发送'):'操作未确认，请检查连接后重试';return ok}
+            try{const ok=await fn();this.assistFeedback=ok?(name==='续期'?'已续期至 120 分钟':name==='正在断开'?'连接已取消':'连接请求已发送'):'操作未确认，请检查连接后重试';return ok}
             catch(_){this.assistFeedback='操作未完成，请重试';return false}
             finally{this.assistBusy='';if(this._jobs)clearTimeout(this._jobs.assistProgress)}
         },
         async generateAssist(){return this.assistOperation('正在连接',async()=>{this.ensureAssist();if(!this._assist)return false;return await this.prepareAssist()&&await this._assist.generate()})},
         async renewAssist(){return this.assistOperation('续期',()=>this._assist?this._assist.renew():false)},
-        async cancelAssist(){if(this.assistBusy)return false;return this.assistOperation('取消连接',()=>this._assist?this._assist.cancel():false)},
+        async cancelAssist(){if(this.assistBusy)return false;return this.assistOperation('正在断开',()=>this._assist?this._assist.cancel():false)},
         clearMotion(){
             if(this._jobs){clearTimeout(this._jobs.motion);clearTimeout(this._jobs.turn)}
             clearInterval(this._motionInterval);this._motionInterval=null
@@ -249,14 +255,20 @@ echo READY`
             this.title=title;this.message=message||'';this.modal=type;this.entered=false
             this.later('sheet',()=>{this.entered=true},30)
         },
-        dismiss(){this.action='';this.modal='';this.entered=false},
+        dismiss(){if(this.modal==='resetFailed')this._resetAuthorized=false;this.action='';this.modal='';this.entered=false;this.rebootChoice='';this._resetDue=0;if(this._jobs)clearTimeout(this._jobs.resetTimer)},
+        openReboot(){if(this.available()){this.rebootChoice='';this.show('rebootChoice','选择重启方式')}},
+        pickReboot(choice){if(this.modal==='rebootChoice'&&!this.busy&&this.visible&&!this.dead&&['softReboot','reboot'].includes(choice))this.rebootChoice=choice},
+        confirmRebootChoice(){
+            if(this.modal!=='rebootChoice'||this.busy||!this.visible||this.dead||!['softReboot','reboot'].includes(this.rebootChoice))return
+            const choice=this.rebootChoice;this.dismiss();this.askConfirm(choice)
+        },
         uploadFromResult(){
             if(this.modal!=='result'||this.checkState!=='no'||this.busy||!this.ready||this.dead||!this.visible||this.pendingFps)return
             this.dismiss()
             return this.doUploadLog()
         },
         info(title,body){this.show('info',title,body)},
-        available(){return this.ready && this.visible && !this.dead && !this.busy && !this.pendingFps && !this.modal},
+        available(){return !this._resetRunning && this.ready && this.visible && !this.dead && !this.busy && !this.pendingFps && !this.modal},
         async run(name,fn){
             if(!this.available()) return
             this.busy=name;this.flash=name
@@ -348,6 +360,8 @@ echo READY`
             } finally {this.polling=false}
         },
         async readSettings(){
+            const resetMarker=await sh('if [ -e '+this.dir+'/reset.pending ] || [ -L '+this.dir+'/reset.pending ]; then echo RESET_PENDING; else echo RESET_CLEAR; fi')
+            this.resetBlocked=resetMarker==='RESET_PENDING'
             if(!this.ready){
                 const board=await sh('get_pcba_version 2>/dev/null | head -1')
                 const dt=await sh('cat /proc/device-tree/model 2>/dev/null | tr -d "\\000"')
@@ -367,10 +381,11 @@ echo READY`
             const native=nativeClass(modelClass(this))?probeNativeFps():null
             const actual=native && LEVELS.includes(native.fps)?native.fps:0
             if(nativeClass(modelClass(this)))this.appliedFps=actual
-            if(!nativeSafety().blocked && !this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=45 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
+            if(!this.resetBlocked && !nativeSafety().blocked && !this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=45 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
             this.fps=(!this.persistent && actual) || this.savedFps || this.fallback
         },
         async readSilent(){
+            if(this.resetBlocked){this.silentAvailable=false;this.silentState='待还原';this.silent=false;return}
             const prepared=speakerControl()?await speakerPrepare(this.dir):false
             const result=prepared?await speakerRun(this.dir,'status'):{ok:false,error:'command'}
             this.silentAvailable=!!result.ok
@@ -395,9 +410,11 @@ echo READY`
             this.silentSeen=true;this.dismiss()
         },
         async toggleSilent(){
+            if(this.resetBlocked){this.info('请先完成全部还原','上次还原尚未完成，请从全部还原重试。');return}
             if(!this.available())return
             if(!this.silentSeen){this.showSilentInfo();return}
             await this.run('silent',async()=>{
+                if(!this.silentAvailable){await this.readSilent();if(!this.silentAvailable){this.info('无声状态未确认','请先刷新状态，不能在状态读取失败时猜测开关方向。');return}}
                 const next=!this.silent
                 if(!await speakerPrepare(this.dir)){this.info('无声模式不可用','无法准备控制资源。');return}
                 const result=await speakerRun(this.dir,next?'disable':'restore')
@@ -414,6 +431,7 @@ echo READY`
             })
         },
         toggleExtreme(){
+            if(this.resetBlocked){this.info('请先完成全部还原','上次还原尚未完成，请从全部还原重试。');return}
             if(!this.available())return
             if(modelClass(this)==='D'){this.info('暂不支持类',D_CLASS_DESCRIPTION);return}
             if(modelClass(this)!=='C'){this.info('极致模式不可用','该功能仅在C类设备上生效，在AB类设备上使用并无增益。');return}
@@ -453,6 +471,7 @@ echo READY`
         },
         refresh(){return this.run('refresh',async()=>{await this.readSettings(); if(!this.dead&&this.visible)await this.recoverHold();await this.monitor()})},
         togglePersist(){return this.run('hold',async()=>{
+            if(this.resetBlocked){this.info('请先完成全部还原','上次还原尚未完成，请从全部还原重试。');return}
             const next=!this.persistent
             if(next && !this.silent && (nativeSafety().blocked || (nativeClass(modelClass(this)) && !nativeSafety().allowed))){this.info('当前固件暂不可调帧',nativeFailureMessage());return}
             if(next && this.retired){this.info('已停止适配',this.retired+' 不支持无感调帧。');return}

@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
-const code=['core','journal','assist','startup','speaker','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.app=');
+const code=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.app=');
 function harness(){
  const calls={shell:[],load:0,probe:0,set:[],startup:[]};let fps=30;
  const env={clock:88888,Date:{now:()=>env.clock},writes:[],aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',clearTimeout,clearInterval,setTimeout,console,

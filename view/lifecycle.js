@@ -12,12 +12,13 @@
         onHide(){
             this.event('app.hide',{fps:this.fps,target:this.savedFps,pending:!!this.pendingFps})
             if(this._journal)this._journal.flush().catch(()=>{})
+            this._resetAuthorized=false;if(this.modal==='resetFailed')this.dismiss()
             this.visible=false;this.session++;this.cancelPick();this.stopDrive()
             if(this._assist)this._assist.close()
             if(this._jobs){clearTimeout(this._jobs.poll);clearTimeout(this._jobs.auto)}
             if(this.modal==='motion'||this.modal==='scene')this.closeMotion()
             if(this.modal==='modelRisk')this.cancelModelWarning()
-            if(this.modal==='confirm') this.dismiss()
+            if(this.modal==='confirm'||this.modal==='rebootChoice') this.dismiss()
             if(this._restore) this._restore()
         },
         onUnload(){
@@ -56,6 +57,7 @@
         if(this.dead)return
         this.ready=true
         if(!this.dir)this.info('存储暂不可用','仅支持临时调节，请检查应用数据目录。')
+        else if(this.resetBlocked)this.info('上次全部还原未完成','自动重新应用已暂停，请从全部还原继续。')
         else if(!MODES.some(m=>m.id===mode))this.chooseLayout()
         this.event('app.ready',{fps:this.fps,target:this.savedFps,persistent:this.persistent,hook:this.hasHook,model:modelClass(this)})
         this.resume()

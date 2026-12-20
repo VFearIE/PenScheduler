@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),cp=require('node:child_process')
 const read=p=>fs.readFileSync(p,'utf8')
-const source=['core','journal','assist','startup','speaker','page','actions','network','lifecycle'].map(name=>read(`view/${name}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'const root=').replace('/*HOLD_SOURCE*/null',JSON.stringify(read('view/hold.sh')))
+const source=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(name=>read(`view/${name}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'const root=').replace('/*HOLD_SOURCE*/null',JSON.stringify(read('view/hold.sh')))
 const fixture=fs.mkdtempSync('/tmp/penscheduler-')
 const d='/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/data', hook=fixture+'/userdisk/skip_re/skip_login.sh', logs=fixture+'/userdata/applog'
 for(const dir of [fixture+d,logs,fixture+'/userdisk/skip_re',fixture+'/bin'])fs.mkdirSync(dir,{recursive:true})

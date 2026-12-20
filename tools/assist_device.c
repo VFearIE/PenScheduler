@@ -105,6 +105,18 @@ static int livepid(pid_t *p,unsigned long long *start) {
     *p=(pid_t)pid;
     return *start && procstart(*p)==*start && sameexe(*p) && !kill(*p,0);
 }
+static int cleanup_complete(void);
+static int session_idle(void) {
+    /* The daemon and its cleanup watcher share this lock. Missing/untrusted PID
+     * metadata is not proof that cleanup is complete (nor permission to signal). */
+    int f=safeopen("lock",O_RDWR);
+    if(f<0)return errno==ENOENT && cleanup_complete()?1:-1;
+    int rc=flock(f,LOCK_EX|LOCK_NB),saved=errno;
+    int clean=!rc && cleanup_complete();
+    close(f);
+    if(!rc)return clean?1:-1;
+    return saved==EWOULDBLOCK || saved==EAGAIN?0:-1;
+}
 static int validated_signal(pid_t p,unsigned long long start,int sig) {
     /* pidfd closes the final PID reuse window on kernels which provide it. */
 #ifdef SYS_pidfd_open
@@ -178,11 +190,23 @@ static void identify_board(void){
     for(size_t i=0;i<len;i++)if(!isalnum((unsigned char)b[i])&&!strchr("_.-",b[i]))return;
     memcpy(device_board,b,len);device_board[len]=0;
 }
+#include "assist_transport_parent.h"
 static int request(const char *action,const char *extra,char *response,size_t size) {
-    request_at=nowsec();
+    request_at=nowsec();response_ttl_request=response_waited=0;poll_wait=0;
+    /* Leave time for the finite response near the hard local deadline. */
+    if(!strcmp(action,"poll")){
+        long long available=endtime-request_at-3;
+        if(available>0)poll_wait=available>10?10:(int)available;
+    }
     char payload[OUTMAX*2+1024], conf[PATH_MAX+4096];
     if(!strcmp(action,"register"))snprintf(payload,sizeof payload,"board=%s",device_board);
     else snprintf(payload,sizeof payload,"session=%s&token=%s&seq=%llu&board=%s%s",sid,secret,++sequence,device_board,extra?extra:"");
+    if(poll_wait){size_t n=strlen(payload);snprintf(payload+n,sizeof payload-n,"&wait=%d",poll_wait);}
+    int reused=transport_request(action,payload,response,size);
+    if(reused!=-2){memset(payload,0,sizeof payload);return reused;}
+    /* Optional worker/library unavailable: original curl short-poll transport. */
+    poll_wait=0;char *wait_field=strstr(payload,"&wait=");if(wait_field)*wait_field=0;
+    atomictext("transport.status","curl-shortpoll\n");
     if(!atomictext("request",payload))return -1;
     snprintf(conf,sizeof conf,
         "silent\nshow-error\nfail\nproto = \"=https\"\nproto-redir = \"=https\"\n"
@@ -212,7 +236,9 @@ static int request(const char *action,const char *extra,char *response,size_t si
         if((stopflag && strcmp(action,"stop")) || nowsec()>=until || (endtime && nowsec()>=endtime)){
             kill(p,SIGKILL);waitpid(p,&status,0);return -1;
         }
-        nap();
+        /* A one-second reap interval used to add up to a second to EVERY
+         * HTTP response, including command delivery and result upload. */
+        struct timespec t={0,50000000};nanosleep(&t,NULL);
     }
     unlinkat(rootfd,"request",0);unlinkat(rootfd,"curl.conf",0);
     if(!WIFEXITED(status) || WEXITSTATUS(status))return WIFEXITED(status)?WEXITSTATUS(status):-1;
@@ -292,16 +318,51 @@ static void renewal_ack(void){
     atomictext("renew.ack",ack);
 }
 #include "assist_power.h"
+static int cleanup_complete(void) {
+#ifndef ASSIST_POWER_TRANSPORT_TEST
+    /* Fail closed if our private wrapper is still the mounted target. A stale
+     * metadata file is harmless; a live mount must never be reported ENDED.
+     * This read-only check does not unmount or touch any third-party mount. */
+    struct stat wrapper,target;
+    if(!fstatat(rootfd,"power-wrapper.sh",&wrapper,AT_SYMLINK_NOFOLLOW)){
+        if(!S_ISREG(wrapper.st_mode) || wrapper.st_uid!=geteuid())return 0;
+        if(!stat(POWER_TARGET,&target)){
+            if(target.st_dev==wrapper.st_dev && target.st_ino==wrapper.st_ino)return 0;
+        }else if(errno!=ENOENT)return 0;
+    }else if(errno!=ENOENT)return 0;
+    /* The mount can outlive an unlinked wrapper; also check its recorded inode.
+     * This only detects our residue and never removes a foreign replacement. */
+    char mounted[256];long owner;unsigned long long stamp,dev,ino;unsigned long id;char extra;
+    struct stat metadata;
+    if(!fstatat(rootfd,"power.mount",&metadata,AT_SYMLINK_NOFOLLOW)){
+        if(!readtext("power.mount",mounted,sizeof mounted) ||
+           sscanf(mounted,"PAP1 %ld %llu %lu %llu %llu %c",&owner,&stamp,&id,&dev,&ino,&extra)!=5)return 0;
+        if(!stat(POWER_TARGET,&target)){
+            if((unsigned long long)target.st_dev==dev && (unsigned long long)target.st_ino==ino)return 0;
+        }else if(errno!=ENOENT)return 0;
+    }else if(errno!=ENOENT)return 0;
+    struct stat lease;
+    if(!fstatat(rootfd,"power.lease",&lease,AT_SYMLINK_NOFOLLOW)){
+        pid_t owner;unsigned long long start;long long deadline;
+        if(!power_readlease(&owner,&start,&deadline))return 0;
+        if(procstart(owner)==start && sameexe(owner) && !kill(owner,0))return 0;
+        /* Dead-owner metadata alone cannot keep a timed-out lease active. */
+    }else if(errno!=ENOENT)return 0;
+#endif
+    return 1;
+}
 static void daemonrun(void) {
     born=procstart(getpid());char b[128];snprintf(b,sizeof b,"%ld %llu\n",(long)getpid(),born);
     if(!born || !atomictext("pid",b))_exit(91);
     signal(SIGTERM,sigstop);signal(SIGINT,sigstop);signal(SIGHUP,SIG_IGN);signal(SIGUSR1,sigrenew);signal(SIGPIPE,SIG_IGN);
     statusfile("connecting");char response[RESP+1],cid[65],script[CMDMAX+1];int timeout=0;
-    if(request("register",NULL,response,sizeof response) || !parse(response,1,cid,script,&timeout))goto finish;
+    if(request("register",NULL,response,sizeof response) || !parse(response,1,cid,script,&timeout) || stopflag)goto finish;
+    int protected=0;
 #ifdef ASSIST_POWER_TRANSPORT_TEST
     atomictext("power.status","local-test-transport-only\n");
 #else
-    if(!power_install())atomictext("power.status","unsupported\n");
+    protected=power_install();
+    if(!protected)atomictext("power.status","unsupported\n");
     else atomictext("power.status","protected\n");
 #endif
     statusfile("connected");int delay=1;
@@ -318,12 +379,21 @@ static void daemonrun(void) {
             if(delay<8)delay*=2;
             continue;
         }
+        if(stopflag)break;
         if(renewing)endtime=0;
-        if(!parse(response,0,cid,script,&timeout)){endtime=previous;break;}
-        if(!power_refresh())break;
+        int awaiting_renewal=renew_pending;
+        char previous_secret[sizeof secret];strcpy(previous_secret,secret);
+        if(!parse(response,0,cid,script,&timeout)){memset(previous_secret,0,sizeof previous_secret);endtime=previous;break;}
+        int renewed=awaiting_renewal && strcmp(previous_secret,secret);
+        memset(previous_secret,0,sizeof previous_secret);
+        /* Unknown/busy stock profiles retain normal network/reconnect behavior.
+         * An installed protection which is lost still ends the session safely. */
+        if(protected && !power_refresh())break;
         delay=1;statusfile("connected");
-        if(renewing)renewal_ack();
+        int pace=!response_waited;
+        if(renewed)renewal_ack();
         if(strcmp(cid,"-")){
+            pace=0;
             char hex[OUTMAX*2+1],extra[OUTMAX*2+256];int trunc=0;
             int exitcode=execute(script,timeout,hex,&trunc);memset(script,0,sizeof script);
             if(stopflag || nowsec()>=endtime)break;
@@ -338,12 +408,13 @@ static void daemonrun(void) {
             if(!parse(response,0,cid,script,&timeout))break;
             statusfile("connected");
         }
-        if(!stopflag && nowsec()<endtime)nap();
+        if(!stopflag && nowsec()<endtime && pace)nap();
     }
 finish:
     if(command_pid>0)kill(-command_pid,SIGKILL);
     power_cleanup(1);
     if(*sid){long long old=endtime;endtime=0;request("stop",NULL,response,sizeof response);endtime=old;}
+    transport_close();
     memset(secret,0,sizeof secret);code[0]=0;endtime=0;statusfile("ended");
     const char *files[]={"request","response","curl.conf","pid","control",NULL};
     for(int i=0;files[i];i++)unlinkat(rootfd,files[i],0);
@@ -361,6 +432,7 @@ int main(int argc,char **argv) {
         strcpy(base,argv[3]);if(argc==5)strcpy(cafile,argv[4]);
         lockfd=safeopen("lock",O_RDWR|O_CREAT);if(lockfd<0){puts("ERROR");return 3;}
         if(flock(lockfd,LOCK_EX|LOCK_NB)){puts("ALREADY");return 0;}
+        if(!cleanup_complete()){puts("ERROR");return 3;}
 #ifndef ASSIST_POWER_TRANSPORT_TEST
         /* Invalidate all previous gates before registration or network I/O. */
         unlinkat(rootfd,"power.release",0);unlinkat(rootfd,"power.lease",0);
@@ -375,7 +447,10 @@ int main(int argc,char **argv) {
         identify_board();daemonrun();return 0;
     }
     pid_t p=0;unsigned long long start=0;
-    if(!livepid(&p,&start)){puts("ENDED");return 0;}
+    if(!livepid(&p,&start)){
+        int idle=session_idle();
+        puts(idle>0?"ENDED":idle==0?"PENDING":"ERROR");return idle<0?3:0;
+    }
     if(!strcmp(argv[1],"status")){
         char b[512];if(!readtext("state",b,sizeof b)){puts("CONNECTING");return 0;}
         /* Return fresh remaining time, independent of app clock and screen state. */

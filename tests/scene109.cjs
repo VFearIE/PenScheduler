@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict')
-const code=['core','journal','assist','startup','speaker','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.app=')
+const code=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.app=')
 async function test(fps){
  let clock=0,id=0,samples=0,bad=0,period=0
  const jobs=new Map(),add=(f,ms,period=0)=>{jobs.set(++id,{f,t:clock+ms,period});return id}

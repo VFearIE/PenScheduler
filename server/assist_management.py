@@ -27,6 +27,7 @@ def install(Broker,Reject):
                 return {'ok':True,'session':s['id'],'name':label(s)}
             if action=='management-stop':
                 del self.sessions[s['id']]
+                self.changed.notify_all()
                 return {'ok':True}
             if not s['paired']:raise Reject(409,'device assistance not paired')
             request=dict(data,developer_token=s['developer'])

@@ -2,6 +2,8 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdint.h>
+#include <signal.h>
+#include <time.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -28,6 +30,16 @@ struct route_identity {
 };
 static struct route_identity route_identity;
 static unsigned int route_items;
+static volatile sig_atomic_t stopping;
+static void stop_holder(int signal) { (void)signal; stopping = 1; }
+#define HEALTH_MS 30000
+static int64_t milliseconds(void)
+{
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) return -1;
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
 
 struct saved_state {
     unsigned char magic[8];
@@ -231,7 +243,7 @@ static int receive(int fd, char *value)
     return poll(&input, 1, 800) == 1 && read(fd, value, 1) == 1;
 }
 
-/* 0 means the holder is absent, -1 means communication failed. */
+/* 0 absent, 1 verified held, 2 interrupted, -1 communication failure. */
 static int request(char action)
 {
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
@@ -245,59 +257,142 @@ static int request(char action)
     char answer = 0;
     int ok = send(fd, &action, 1, MSG_NOSIGNAL) == 1 && receive(fd, &answer);
     close(fd);
-    return ok && answer == '1' ? 1 : -1;
+    return ok && answer == '1' ? 1 : ok && answer == '2' ? 2 : -1;
 }
 
-static int hold(int control, const struct snd_ctl_elem_id *route)
+/* Verify the complete profile again before trusting a surviving fd/numid. */
+static int same_control(int fd, const struct snd_ctl_elem_id *route)
 {
-    if (ioctl(control, SNDRV_CTL_IOCTL_ELEM_LOCK, route) < 0)
-        return 1;
+    struct snd_ctl_card_info card = {0};
+    struct snd_ctl_elem_id candidate = {0};
+    if (fd < 0 || ioctl(fd, SNDRV_CTL_IOCTL_CARD_INFO, &card) < 0 ||
+        memcmp(card.id, route_identity.card, sizeof(card.id))) return 0;
+    int match = route_identity.backend == BACKEND_AW883XX ?
+        matching_amp(fd, &candidate, &card) :
+        matching_rk817(fd, &candidate, &card, route_identity.board == BOARD_ORANGE);
+    return match && candidate.numid == route->numid &&
+        candidate.iface == route->iface && candidate.device == route->device &&
+        candidate.subdevice == route->subdevice && candidate.index == route->index &&
+        !memcmp(candidate.name, route->name, sizeof(candidate.name));
+}
 
-    unsigned int previous, current;
-    int saved = saved_route(&previous);
-    if (saved < 0 || read_route(control, route, &current) < 0)
-        return 1;
-    if (!saved || current != ROUTE_OFF)
-        previous = current;
+/* Status never repairs or writes. A readback alone does not prove ownership:
+ * firmware may recreate the control with the same name and a new lock owner. */
+static int held_off(int fd, const struct snd_ctl_elem_id *route)
+{
+    struct snd_ctl_elem_info info = { .id = *route };
+    unsigned int current;
+    return same_control(fd, route) && ioctl(fd, SNDRV_CTL_IOCTL_ELEM_INFO, &info) == 0 &&
+        (info.access & SNDRV_CTL_ELEM_ACCESS_OWNER) &&
+        read_route(fd, route, &current) == 0 && current == ROUTE_OFF;
+}
 
-    int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (server < 0)
-        return 1;
-    unlink(SOCKET);
-    if (bind(server, (const struct sockaddr *)&address, sizeof(address)) < 0 ||
-        save_route(previous) < 0 || write_route(control, route, ROUTE_OFF) < 0 ||
-        listen(server, 4) < 0) {
-        write_route(control, route, previous);
-        unlink(SOCKET);
+static int own_lock(int fd, const struct snd_ctl_elem_id *route)
+{
+    struct snd_ctl_elem_info info = { .id = *route };
+    if (!same_control(fd, route) || ioctl(fd, SNDRV_CTL_IOCTL_ELEM_INFO, &info) < 0)
+        return -1;
+    return (info.access & SNDRV_CTL_ELEM_ACCESS_OWNER) ? 0 :
+        ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LOCK, route);
+}
+
+static int maintain(int fd, struct snd_ctl_elem_id *route)
+{
+    unsigned int current;
+    if (own_lock(fd, route) < 0 || read_route(fd, route, &current) < 0)
+        return -1;
+    return current == ROUTE_OFF ? 0 : write_route(fd, route, ROUTE_OFF);
+}
+
+static int reopen_control(struct snd_ctl_elem_id *route,
+                          const struct route_identity *identity)
+{
+    int fd = open_route(route);
+    if (fd < 0 || memcmp(identity, &route_identity, sizeof(*identity))) {
+        if (fd >= 0) close(fd);
+        route_identity = *identity;
+        return -1;
+    }
+    if (maintain(fd, route) < 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static int hold(int control, const struct snd_ctl_elem_id *selected)
+{
+    struct snd_ctl_elem_id route = *selected;
+    if (ioctl(control, SNDRV_CTL_IOCTL_ELEM_LOCK, &route) < 0) {
+        close(control);
         return 1;
     }
-
-    for (;;) {
-        int client = accept(server, NULL, NULL);
-        if (client < 0) {
-            if (errno == EINTR)
-                continue;
-            write_route(control, route, previous);
-            unlink(SOCKET);
-            return 1;
+    unsigned int previous, current;
+    int saved = saved_route(&previous);
+    if (saved < 0 || read_route(control, &route, &current) < 0) {
+        close(control);
+        return 1;
+    }
+    /* A drifted/recreated driver must not replace the original baseline. */
+    if (!saved) previous = current;
+    struct route_identity identity = route_identity;
+    int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (server < 0) { close(control); return 1; }
+    unlink(SOCKET);
+    if (bind(server, (const struct sockaddr *)&address, sizeof(address)) < 0 ||
+        save_route(previous) < 0 || write_route(control, &route, ROUTE_OFF) < 0 ||
+        listen(server, 4) < 0) {
+        /* An unexpected failure must never enable the speaker. */
+        close(control); close(server); unlink(SOCKET);
+        return 1;
+    }
+    struct sigaction action = {0};
+    action.sa_handler = stop_holder;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGTERM, &action, NULL);
+    sigaction(SIGINT, &action, NULL);
+    stopping = 0;
+    int result = 1;
+    int64_t due = milliseconds() + HEALTH_MS;
+    while (!stopping) {
+        int64_t now = milliseconds();
+        if (now < 0) break;
+        int wait_ms = due > now ? (int)(due - now) : 0;
+        struct pollfd inputs[1] = { { .fd = server, .events = POLLIN } };
+        int ready = poll(inputs, 1, wait_ms);
+        if (ready < 0) { if (errno == EINTR) continue; break; }
+        if (stopping || inputs[0].revents & (POLLERR | POLLHUP | POLLNVAL)) break;
+        now = milliseconds();
+        if (now < 0) break;
+        if (!ready || now >= due) {
+            if (control < 0) {
+                control = reopen_control(&route, &identity);
+            } else if (maintain(control, &route) < 0) {
+                close(control); control = -1;
+                /* Reopen at the next 30s timeout, avoiding a failing-driver spin. */
+            }
+            due = now + HEALTH_MS;
         }
-        char action;
-        char answer = '0';
-        if (receive(client, &action)) {
-            if (action == 's' && read_route(control, route, &current) == 0 && current == ROUTE_OFF) {
-                answer = '1';
-            } else if (action == 'r' && write_route(control, route, previous) == 0) {
-                unlink(SAVED);
-                unlink(SOCKET);
-                close(control);
-                close(server);
-                send(client, "1", 1, MSG_NOSIGNAL);
-                return 0;
+        if (!(inputs[0].revents & POLLIN)) continue;
+        int client = accept(server, NULL, NULL);
+        if (client < 0) { if (errno == EINTR) continue; break; }
+        char command, answer = '0';
+        if (receive(client, &command)) {
+            if (command == 's') {
+                answer = held_off(control, &route) ? '1' : '2';
+            } else if (command == 'r' && own_lock(control, &route) == 0 &&
+                       write_route(control, &route, previous) == 0 && unlink(SAVED) == 0) {
+                answer = '1'; result = 0; stopping = 1;
             }
         }
         send(client, &answer, 1, MSG_NOSIGNAL);
         close(client);
     }
+    if (control >= 0) close(control);
+    close(server); unlink(SOCKET);
+    /* Keep SAVED on cancellation, driver failure and unexpected exit. Only
+     * an explicit restore may restore hardware or delete the baseline. */
+    return result;
 }
 
 int main(int argc, char **argv)
@@ -318,21 +413,23 @@ int main(int argc, char **argv)
         int saved = saved_route(&previous);
         if (blocked < 0 || saved < 0)
             return 1;
-        puts(blocked ? "blocked" : saved ? "interrupted" : "ready");
+        puts(blocked == 1 ? "blocked" : (blocked == 2 || saved) ? "interrupted" : "ready");
         return 0;
     }
     if (!strcmp(argv[1], "restore")) {
         int result = request('r');
         if (result)
-            return result < 0;
+            return result != 1;
         unsigned int previous;
         int saved = saved_route(&previous);
-        if (saved <= 0)
-            return saved < 0;
-        if (ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LOCK, &route) < 0 ||
-            write_route(fd, &route, previous) < 0)
+        if (saved < 0)
             return 1;
-        return unlink(SAVED) < 0;
+        if (saved && (ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LOCK, &route) < 0 ||
+                      write_route(fd, &route, previous) < 0 || unlink(SAVED) < 0))
+            return 1;
+        /* A killed holder may leave its filesystem socket behind. Only remove
+         * it after request proved there is no listener and restore succeeded. */
+        return unlink(SOCKET) < 0 && errno != ENOENT;
     }
     return 2;
 }

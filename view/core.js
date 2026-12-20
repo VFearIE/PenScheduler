@@ -4,8 +4,9 @@ import speakerOpenImg from '../../../images/speaker-open.png'
 import { collectInfo, hmacSha256, toHex, utf8, probeFps } from '../../lib/report.js'
 
 const APP_VERSION = '__VERSION__'
-const RELEASE = '2026-12-21'
+const RELEASE = '2026-12-22'
 const LEVELS = [60,48,45,30,20,10]
+const DESKTOP_RELOAD_WARNING = '请不要在单次开机生命周期内频繁使用该功能，若重载桌面超过6次，将会引发词典笔整机重启'
 const HINT = '上传前可补充说明或取消'
 const UNAVAILABLE = '设备未接受调帧请求。可以在工具中上传诊断信息。'
 const HOST = 'https://log.676767767.xyz'
@@ -16,9 +17,10 @@ const MODES = [{id:'auto',name:'自动识别',tip:'根据设备方向调整'}, {
 const CONFIRM = {
     clean:['清理旧日志？','仅清理已轮转的 YD_PEN_APP 日志，保留当前日志和其他应用文件。'],
     reboot:['重启设备？','未保存的内容可能丢失。确认后立即重启。'],
+    softReboot:['重载桌面？','软重启会重载词典笔桌面，但不会引起整机重启，如果您不知道它的用途，请不要使用该功能'],
     poweroff:['关闭设备？','确认后立即关机，需按电源键重新开机。'],
     extreme:['开启极致模式？','让列表滚动、切页和高帧动画更流畅，减少掉帧。亮屏时请求 GPU 最高可用频率，耗电和发热会增加。息屏或过热时暂时降频。重启后是否应用由总开关控制。'],
-    reset:['还原运行设置？','关闭开机保持设置和极致模式，恢复 30 FPS，并关闭无声模式。恢复扬声器后可能发出声音。保留机型、布局和公告记录。']
+    reset:['全部还原？','此会抹除笔上调度APP对于词典笔的所有修改或者是调整，若您需要卸载笔上调度APP，请使用该功能，否则可能留下系统隐患。还原会解除无声模式，扬声器可能立即发声。']
 }
 
 // Bridge 的绑定依赖页面作用域。空输出不表示成功。
@@ -37,12 +39,12 @@ function dataPath() {
 }
 function quote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'" }
 async function save(dir, file, text) {
-    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','upload.json'].includes(file)) return false
+    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','reset.pending','upload.json'].includes(file)) return false
     const path = dir + '/' + file
     const tmp = path + '.new.' + Date.now()
-    return await sh('umask 077; mkdir -p '+dir+' && [ ! -d '+path+' ] && (set -C; printf %s ' + quote(text) + ' > ' + tmp + ') && mv -f ' + tmp + ' ' + path + ' && echo SAVED') === 'SAVED'
+    return await sh('umask 077; mkdir -p '+dir+' && [ ! -d '+path+' ] && [ ! -L '+path+' ] && (set -C; printf %s ' + quote(text) + ' > ' + tmp + ') && mv -f ' + tmp + ' ' + path + ' && echo SAVED') === 'SAVED'
 }
-async function load(dir, file) { return dir ? sh('cat ' + dir + '/' + file + ' 2>/dev/null') : '' }
+async function load(dir, file) { return dir ? sh('cat ' + dir + '/' + file + ' 2>/dev/null || true') : '' }
 let _fpsctl = undefined
 const MODEL_MODES=['auto','A','B','C','D']
 const D_CLASS_NAME='暂不支持类'

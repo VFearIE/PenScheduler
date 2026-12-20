@@ -8,6 +8,8 @@
 #include <poll.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <time.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -32,6 +34,8 @@ static int mock_poll(struct pollfd *, nfds_t, int);
 static ssize_t mock_send(int, const void *, size_t, int);
 static uid_t mock_geteuid(void);
 static int mock_puts(const char *);
+static int mock_clock_gettime(clockid_t, struct timespec *);
+static int mock_sigaction(int, const struct sigaction *, struct sigaction *);
 #define open mock_open
 #define close mock_close
 #define ioctl mock_ioctl
@@ -48,6 +52,8 @@ static int mock_puts(const char *);
 #define send mock_send
 #define geteuid mock_geteuid
 #define puts mock_puts
+#define clock_gettime mock_clock_gettime
+#define sigaction(...) mock_sigaction(__VA_ARGS__)
 #define main speaker_main
 #include "../native/speaker/route.c"
 #undef main
@@ -70,6 +76,8 @@ static int script_step, server_live, request_live, peer_fd, wire_step;
 static int answers[2], rival_denied;
 static unsigned int expected_previous;
 static char output[32];
+static int health_script, health_step, driver_dead, status_reply;
+static int64_t fake_ms;
 
 static void reset(const char *board)
 {
@@ -84,6 +92,8 @@ static void reset(const char *board)
     script_step = server_live = request_live = wire_step = 0;
     answers[0] = answers[1] = rival_denied = 0;
     output[0] = 0;
+    health_script = health_step = driver_dead = 0;
+    status_reply = '1'; fake_ms = 0; stopping = 0;
 }
 
 static void amp(unsigned int card)
@@ -150,6 +160,7 @@ static int mock_ioctl(int fd, unsigned long op, ...)
     int card = handles[fd] - 1;
     assert(card >= 0 && card < 32);
     struct mock_card *c = &cards[card];
+    if (driver_dead) { errno = ENODEV; return -1; }
     if (op == SNDRV_CTL_IOCTL_CARD_INFO) {
         struct snd_ctl_card_info *info = arg;
         memcpy(info->id, c->id, sizeof(info->id)); info->card = card;
@@ -163,7 +174,7 @@ static int mock_ioctl(int fd, unsigned long op, ...)
         unsigned int item = info->value.enumerated.item;
         if (item >= c->nitems) return -1;
         info->id.numid = c->numid;
-        info->type = c->type; info->count = c->count; info->access = c->access;
+        info->type = c->type; info->count = c->count; info->access = c->access | (c->owner == fd ? SNDRV_CTL_ELEM_ACCESS_OWNER : 0);
         info->value.enumerated.items = c->nitems;
         memset(info->value.enumerated.name, 0, sizeof(info->value.enumerated.name));
         strcpy(info->value.enumerated.name, c->items[item]);
@@ -204,7 +215,7 @@ static ssize_t mock_read(int fd, void *bytes, size_t size)
     }
     assert(size == 1);
     if (handles[fd] == -5) *(char *)bytes = script_step == 1 ? 's' : 'r';
-    else { assert(handles[fd] == -4 && request_live); *(char *)bytes = '1'; }
+    else { assert(handles[fd] == -4 && request_live); *(char *)bytes = (char)status_reply; }
     return 1;
 }
 
@@ -270,8 +281,35 @@ static int mock_accept(int fd, struct sockaddr *addr, socklen_t *len)
 }
 static int mock_poll(struct pollfd *fds, nfds_t n, int timeout)
 {
-    assert(n == 1 && timeout == 800 && fds[0].events == POLLIN); return 1;
+    assert(n == 1 && fds[0].events == POLLIN);
+    if (timeout == 800) return 1;
+    assert(timeout >= 0 && timeout <= HEALTH_MS);
+    if (health_script && !health_step++) {
+        for (int i=0;i<32;i++) if (cards[i].owner) {
+            if (health_script == 1) cards[i].value = 1; /* Firmware bypasses lock. */
+            if (health_script == 2) cards[i].owner = 0; /* Lock lost on rebuild. */
+            if (health_script == 3) driver_dead = 1;
+            if (health_script == 4) stopping = 1;
+            if (health_script == 5) { strcpy(cards[i].control,"Unexpected Speaker"); stopping=1; }
+            if (health_script == 6) { cards[i].owner=0; fail_lock=1; stopping=1; }
+        }
+        fake_ms += HEALTH_MS; return 0;
+    }
+    if (health_script == 3 && health_step == 2) {
+        driver_dead = 0;
+        fake_ms += HEALTH_MS; return 0;
+    }
+    fds[0].revents = POLLIN; return 1;
 }
+static int mock_clock_gettime(clockid_t clock, struct timespec *ts)
+{
+    assert(clock == CLOCK_MONOTONIC);
+    ts->tv_sec = fake_ms / 1000; ts->tv_nsec = (fake_ms % 1000) * 1000000;
+    return 0;
+}
+static int mock_sigaction(int signo, const struct sigaction *action, struct sigaction *old)
+{ (void)signo; (void)action; (void)old; return 0; }
+
 static ssize_t mock_send(int fd, const void *bytes, size_t size, int flags)
 {
     assert(size == 1 && flags == MSG_NOSIGNAL);
@@ -370,10 +408,10 @@ int main(void)
         assert(save_route(1) == 0); cards[1].value = 0; expected_previous = 1;
         assert(run("hold") == 0 && cards[1].value == 1 && !saved_exists);
 
-        /* If firmware changed the value after interruption, save its new value. */
+        /* A driver drift must not overwrite the saved original baseline. */
         reset(boards[b]); amp(1); assert(select_route(&route) >= 0);
-        assert(save_route(0) == 0); cards[1].value = 1; expected_previous = 1;
-        assert(run("hold") == 0 && cards[1].value == 1 && !saved_exists);
+        assert(save_route(0) == 0); cards[1].value = 1; expected_previous = 0;
+        assert(run("hold") == 0 && cards[1].value == 0 && !saved_exists);
 
         /* Card renumbering/numid changes preserve identity; different boards,
          * backend, card ID, control name/index and invalid states are rejected. */
@@ -416,6 +454,30 @@ int main(void)
             assert(saved_route(&previous) == -1);
         }
     }
+    for (int fault=1; fault<=6; fault++) {
+        reset(boards[0]); amp(1); expected_previous=1; health_script=fault;
+        int outcome=run("hold");
+        if (fault >= 4) {
+            assert(outcome == 1 && saved_exists && cards[1].value == 0 && writes == 1);
+        } else {
+            assert(outcome == 0 && !saved_exists && cards[1].value == 1);
+            assert(writes == (fault == 1 ? 3 : 2));
+            assert(locks == (fault == 2 || fault == 3 ? 2 : 1));
+        }
+    }
+    reset(boards[0]); amp(1); assert(select_route(&route) >= 0);
+    assert(save_route(1) == 0); request_live = 1; status_reply = '2';
+    assert(run("status") == 0 && !strcmp(output, "interrupted") && !writes && !locks);
+    assert(run("restore") == 1 && !writes && !locks);
+    reset(boards[0]); amp(1); int owned_fd=select_route(&route);
+    assert(mock_ioctl(owned_fd,SNDRV_CTL_IOCTL_ELEM_LOCK,&route)==0);
+    cards[1].value=0;
+    assert(held_off(owned_fd,&route) && !writes);
+    cards[1].owner=0;
+    assert(!held_off(owned_fd,&route) && !writes);
+    fail_lock=1; assert(maintain(owned_fd,&route)<0 && !writes);
+    fail_lock=0; strcpy(cards[1].control,"Unexpected Speaker");
+    assert(maintain(owned_fd,&route)<0 && !writes);
     reset("rockchip,rk3562-y02-v10-unknown"); amp(0);
     assert(run("hold") == 2 && !writes && !locks);
     reset("rockchip,rk3566"); amp(0);
@@ -429,7 +491,7 @@ int main(void)
     assert(fd >= 0 && handles[fd] == 1 && info_calls == 1 && route_items == 11);
     saved_exists = 1; saved_length = 1; saved_bytes[0] = 6;
     assert(saved_route(&previous) == 1 && previous == 6);
-    expected_previous = 3; assert(run("hold") == 0 && cards[0].value == 3);
+    expected_previous = 6; assert(run("hold") == 0 && cards[0].value == 6);
 
     reset("other,board"); rk(7, "other-sairk81");
     assert(select_route(&route) >= 0 && route_identity.backend == BACKEND_RK817);

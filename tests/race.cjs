@@ -1,5 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict')
-const src=['core','journal','assist','startup','speaker','page','actions','network','lifecycle'].map(k=>fs.readFileSync('view/'+k+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=')
+const src=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(k=>fs.readFileSync('view/'+k+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=')
 const tick=()=>new Promise(r=>setImmediate(r))
 async function fixture(){
  const trace=[], writes=[],env={aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',setTimeout,clearTimeout,setInterval,clearInterval,console,clock:3000,Date:class extends Date{static now(){return env.clock}}}

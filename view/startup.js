@@ -35,9 +35,9 @@ if [ -x "$b" ] && [ -f "$b" ]; then echo on; else echo off; fi`)
     return {hook,match,active,reuse:rows.includes('reuse')}
 }
 // Insert immediately after the shebang, before any early exit. Keep non-owned lines byte-for-byte.
-async function editHook(hook,dir,on){
+async function editHook(hook,dir,on,removeExact=false){
     if(!HOOKS.includes(hook)||!dir)return false
-    const cmd=`p=${quote(hook)}; tag=${quote(TAG)}; line=${quote(launchLine(dir))}; on=${on?1:0}
+    const cmd=`p=${quote(hook)}; tag=${quote(TAG)}; line=${quote(launchLine(dir))}; on=${on?1:0}; remove_exact=${removeExact?1:0}
 if [ "$on" = 1 ]; then mkdir -p "\${p%/*}" || exit 1
 elif [ ! -e "$p" ] && [ ! -L "$p" ]; then echo OK; exit 0; fi
 ${resolveHook}
@@ -78,6 +78,7 @@ rewrite(){
             printf '%s\\n' "$pending" || return 1; pending=
         fi
         if [ "$plain" = "$tag" ] && [ "$nl" = 1 ]; then pending=$l; continue; fi
+        if [ "$remove_exact" = 1 ] && [ "$plain" = "$line" ]; then continue; fi
         printf '%s' "$l" || return 1
         if [ "$nl" = 1 ]; then printf '\\n' || return 1; fi
     done
@@ -111,13 +112,31 @@ const SMOOTH_SOURCE=/*SMOOTH_SOURCE*/null
 async function retireHelper(dir,name){
     if(!dir||!['smooth','boot'].includes(name))return false
     const lock=name==='boot'?'hold.lock':'smooth.lock'
+    const prior=await load(dir,name+'.sh.disabled')
+    if(prior){
+        const owned=name==='boot'?(prior.includes('# HOLD108 PenScheduler ')&&prior.includes("D='"+dir+"'"))||prior.startsWith('#!/bin/sh\nF=$(cat '+dir+'/target_fps)'):(prior.includes('GPU policy v109.')||prior.includes('# P5 compositor floor, independent of render settings. Own only our change.'))&&prior.includes("D='"+dir+"'")
+        if(!owned)return false
+    }
     return await sh(`cd ${dir} || exit 1
-[ ! -L ${name}.sh ] && [ ! -L ${lock} ] && [ ! -d ${name}.sh.disabled ] || exit 1
+[ ! -L ${name}.sh ] && [ ! -L ${name}.sh.disabled ] && [ ! -L ${lock} ] && [ ! -d ${name}.sh.disabled ] || exit 1
 if [ -e ${name}.sh ]; then mv -f ${name}.sh ${name}.sh.disabled || exit 1; fi
 if [ -f ${lock} ]; then
     exec 8<${lock} || exit 1
     i=0; while ! flock -n 8; do i=$((i+1)); [ $i -lt 62 ] || exit 1; usleep 100000 2>/dev/null || sleep 0.1; done
 fi
+    # Older finite helpers have no lock and can have cached the old target.
+    # Refuse completion while an exact script argument remains alive; a later
+    # retry succeeds after the bounded old helper exits. Never signal a shell by name.
+    for proc in /proc/[0-9]*/cmdline; do
+        [ -r "$proc" ] || continue
+        args=$(tr '\\000' '\\n' < "$proc" 2>/dev/null) || { [ ! -e "$proc" ] && continue; exit 1; }
+        if printf '%s\\n' "$args" | {
+            IFS= read -r exe || exit 1
+            IFS= read -r script || exit 1
+            case "$exe" in sh|ash|bash|*/sh|*/ash|*/bash) ;; *) exit 1;; esac
+            [ "$script" = "$PWD/${name}.sh" ] || [ "$script" = "$PWD/${name}.sh.disabled" ]
+        }; then exit 1; fi
+    done
 echo OFF`)==='OFF'
 }
 async function gpuScript(dir){
@@ -225,21 +244,107 @@ async function syncCfgMount(dir,fps){
         if(!json.screen||typeof json.screen!=='object'||Array.isArray(json.screen))return false
         json.screen.fps_max=fps
     }catch(_){return false}
-    return await sh(`umask 077; src=${CFG_PATH}; cfg=${quote(cfg)}
-[ ! -L "$cfg" ] && [ ! -d "$cfg" ] && [ -r /proc/mounts ] || exit 1
-if grep -Fq " $src " /proc/mounts; then
-    [ "$cfg" -ef "$src" ] || exit 1
-    umount "$src" || exit 1
-fi
+    const result=await sh(`umask 077; src=${CFG_PATH}; cfg=${quote(cfg)}
+[ ! -L "$cfg" ] && [ ! -d "$cfg" ] || exit 1
+mount_state(){
+    table=$(cat /proc/self/mountinfo) || return 1
+    [ -n "$table" ] || return 1
+    count=0; best=-1; backing=; expected=; mounted_dev=; mounted_root=
+    while IFS=' ' read -r id parent dev root point flags rest; do
+        case "$id:$parent:$dev" in *[!0-9:]*|'') return 1;; esac
+        [ -n "$rest" ] && [ -n "$root" ] && [ -n "$point" ] || return 1
+        case "$root$point" in *\\\\*) return 1;; esac
+        if [ "$point" = "$src" ]; then
+            count=$((count+1)); mounted_dev=$dev; mounted_root=$root
+        fi
+        case "$cfg" in
+            "$point"/*|/*)
+                if [ "$point" = / ]; then suffix=\${cfg#/}
+                else case "$cfg" in "$point"/*) suffix=\${cfg#"$point"/};; *) continue;; esac; fi
+                length=\${#point}
+                if [ "$length" -gt "$best" ]; then
+                    best=$length; backing=$dev; expected=\${root%/}/$suffix
+                fi;;
+        esac
+    done <<MOUNT_TABLE
+$table
+MOUNT_TABLE
+    [ "$count" -le 1 ] || return 1
+    if [ "$count" = 0 ]; then echo NONE; return 0; fi
+    [ ! -L "$cfg" ] && [ -f "$cfg" ] || return 1
+    if [ "$cfg" -ef "$src" ]; then echo OWN; return 0; fi
+    [ "$best" -ge 0 ] && [ -n "$backing" ] && [ -n "$expected" ] || return 1
+    # Same backing root with a different inode may be an orphaned private bind.
+    # Only a different identified backing object can be reported as foreign.
+    if [ "$mounted_dev" != "$backing" ] || [ "$mounted_root" != "$expected" ]; then
+        echo FOREIGN; return 0
+    fi
+    return 1
+}
+state=$(mount_state) || exit 1
+case "$state" in
+    OWN) umount "$src" || exit 1
+         [ "$(mount_state)" = NONE ] || exit 1;;
+    NONE) :;;
+    FOREIGN) echo FOREIGN; exit 1;;
+    *) exit 1;;
+esac
 t=$(mktemp "$cfg.XXXXXX") || exit 1
 trap 'rm -f "$t"' EXIT
-printf %s ${quote(JSON.stringify(json))} > "$t" && chmod 644 "$t" && mv -f "$t" "$cfg" && mount --bind "$cfg" "$src" && echo OK`)==='OK'
+printf %s ${quote(JSON.stringify(json))} > "$t" && chmod 644 "$t" && mv -f "$t" "$cfg" && mount --bind "$cfg" "$src" || exit 1
+[ "$(mount_state)" = OWN ] && [ "$cfg" -ef "$src" ] && echo OK`)
+    syncCfgMount.lastResult=result==='OK'?'own':result==='FOREIGN'?'foreign':'failed'
+    return result==='OK'
 }
 async function clearCfgMount(dir){
-    return await sh(`src=${CFG_PATH}; cfg=${quote(dir+'/cfg.json')}
-if [ ! -L "$cfg" ] && [ -f "$cfg" ] && [ "$cfg" -ef "$src" ] && grep -Fq " $src " /proc/mounts; then
-    umount "$src" || exit 1
-fi; echo DONE`)==='DONE'
+    if(!dir){clearCfgMount.lastResult='failed';return false}
+    const result=await sh(`src=${CFG_PATH}; cfg=${quote(dir+'/cfg.json')}
+mount_state(){
+    table=$(cat /proc/self/mountinfo) || return 1
+    [ -n "$table" ] || return 1
+    count=0; best=-1; backing=; expected=; mounted_dev=; mounted_root=
+    while IFS=' ' read -r id parent dev root point flags rest; do
+        case "$id:$parent:$dev" in *[!0-9:]*|'') return 1;; esac
+        [ -n "$rest" ] && [ -n "$root" ] && [ -n "$point" ] || return 1
+        case "$root$point" in *\\\\*) return 1;; esac
+        if [ "$point" = "$src" ]; then
+            count=$((count+1)); mounted_dev=$dev; mounted_root=$root
+        fi
+        case "$cfg" in
+            "$point"/*|/*)
+                if [ "$point" = / ]; then suffix=\${cfg#/}
+                else case "$cfg" in "$point"/*) suffix=\${cfg#"$point"/};; *) continue;; esac; fi
+                length=\${#point}
+                if [ "$length" -gt "$best" ]; then
+                    best=$length; backing=$dev; expected=\${root%/}/$suffix
+                fi;;
+        esac
+    done <<MOUNT_TABLE
+$table
+MOUNT_TABLE
+    [ "$count" -le 1 ] || return 1
+    if [ "$count" = 0 ]; then echo NONE; return 0; fi
+    [ ! -L "$cfg" ] && [ -f "$cfg" ] || return 1
+    if [ "$cfg" -ef "$src" ]; then echo OWN; return 0; fi
+    [ "$best" -ge 0 ] && [ -n "$backing" ] && [ -n "$expected" ] || return 1
+    # Same backing root with a different inode may be an orphaned private bind.
+    # Only a different identified backing object can be reported as foreign.
+    if [ "$mounted_dev" != "$backing" ] || [ "$mounted_root" != "$expected" ]; then
+        echo FOREIGN; return 0
+    fi
+    return 1
+}
+state=$(mount_state) || exit 1
+case "$state" in
+    OWN) umount "$src" || exit 1
+         [ "$(mount_state)" = NONE ] || exit 1;;
+    NONE) :;;
+    FOREIGN) echo FOREIGN; exit 0;;
+    *) exit 1;;
+esac
+echo DONE`)
+    clearCfgMount.lastResult=result==='DONE'?'clear':result==='FOREIGN'?'foreign':'failed'
+    return result==='DONE'||result==='FOREIGN'
 }
 async function disableHold(dir){return retireHelper(dir,'boot')}
 async function migrateHold(dir,cls){
@@ -263,6 +368,7 @@ async function setStartup(dir,on,fps,cls='A'){
         return stopped && removed && cleared
     }
     if(nativeSafety().blocked && await load(dir,'silent_mode')==='1')cls='S'
+    if(await load(dir,'reset.pending'))return false
     if(!LEVELS.includes(fps))return false
     if(cls!=='S' && (nativeSafety().blocked || (nativeClass(cls) && (!nativeSafety().allowed || nativeSafety().cls!==cls))))return false
     if(cls==='C' && !nativeSafety().override && !/^(Almond_V0|Cherry-3566_V0|RK3566_Cherry_V0)$/.test(await sh('get_pcba_version 2>/dev/null | head -1')))return false

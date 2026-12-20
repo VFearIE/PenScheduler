@@ -1,4 +1,5 @@
 """Local-only functional/security checks; no production/device networking."""
+import fcntl
 import importlib.util
 import json
 import os
@@ -123,6 +124,32 @@ class Invariants(unittest.TestCase):
         self.rejected(409, lambda: self.device('result', command=c['command'], output='', status='0'))
         self.assertEqual(self.b.developer('status', d, self.op, '192.0.2.2')['result']['status'], 124)
 
+    def test_status_distinguishes_heartbeat_and_command_progress(self):
+        d = self.pair()
+        status = self.b.developer('status', d, self.op, '192.0.2.2')
+        self.assertEqual((status['heartbeat_age'], status['lease_seconds'], status['command_state']), (0, LEASE, 'idle'))
+        self.b.developer('command', dict(d, script='id', request_id='diagnostic-request1'), self.op, '192.0.2.2')
+        self.assertEqual(self.b.developer('status', d, self.op, '192.0.2.2')['command_state'], 'queued')
+        self.clock.advance(2.5)
+        self.device('poll')
+        status = self.b.developer('status', d, self.op, '192.0.2.2')
+        self.assertEqual(status['heartbeat_age'], 0)
+        self.assertEqual(status['command_state'], 'delivered')
+        self.clock.advance(LEASE)
+        status = self.b.developer('status', d, self.op, '192.0.2.2')
+        self.assertEqual(status['state'], 'offline')
+        self.assertEqual(status['heartbeat_age'], LEASE)
+        self.assertNotIn('device', status)
+        self.assertNotIn('developer', status)
+
+    def test_queued_command_expires_before_reconnect_without_execution(self):
+        d = self.pair()
+        c = self.b.developer('command', dict(d, script='printf never', request_id='stale-request-0001'), self.op, '192.0.2.2')
+        self.clock.advance(17)
+        self.assertEqual(wire(self.device('poll'))['command'], '-')
+        result = self.b.developer('status', d, self.op, '192.0.2.2')['result']
+        self.assertEqual((result['command'], result['status']), (c['command'], 124))
+
     def test_device_and_developer_stop_and_hard_expiry(self):
         d = self.pair()
         self.device('stop')
@@ -149,9 +176,32 @@ class LocalTLSRoundtrip(unittest.TestCase):
         subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', str(cls.key), '-out', str(cls.cert)], check=True, capture_output=True)
         cls.operator = secrets.token_urlsafe(32)
         cls.broker = Broker(cls.operator)
+        cls.renew_fault = None
         # Only local test TLS termination injects proxy headers, never a production bypass.
         class TLSHandler(Handler):
             def do_POST(self):
+                if self.path == '/assist/v1/device/renew' and cls.renew_fault:
+                    fault=cls.renew_fault;cls.renew_fault=None
+                    if fault=='not-delivered':
+                        self.rfile.read(int(self.headers['Content-Length']))
+                        self.close_connection=True
+                        return
+                    # Apply renewal, then lose its reply. Recovery must be a
+                    # normal authenticated poll using the bounded old bearer.
+                    original=self.wfile
+                    class LostReply:
+                        def write(self, data): raise BrokenPipeError()
+                        def flush(self): pass
+                        @property
+                        def closed(self): return False
+                    self.wfile=LostReply()
+                    try:
+                        self.headers['X-Forwarded-Proto']='https'
+                        self.headers['X-Real-IP']='127.0.0.1'
+                        try:super().do_POST()
+                        except BrokenPipeError:pass
+                    finally:self.wfile=original;self.close_connection=True
+                    return
                 self.headers['X-Forwarded-Proto'] = 'https'
                 self.headers['X-Real-IP'] = '127.0.0.1'
                 super().do_POST()
@@ -171,6 +221,13 @@ class LocalTLSRoundtrip(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown();cls.server.server_close();cls.tmp.cleanup()
+
+    def setUp(self):
+        # Fresh independent fixture per test; registration limits stay enabled.
+        self.broker=Broker(self.operator)
+        self.server.broker=self.broker
+        self.api.session={}
+        type(self).renew_fault=None
 
     def command(self, action, folder, *extra):
         return subprocess.check_output([str(self.binary), action, str(folder), *extra], text=True).strip()
@@ -211,13 +268,71 @@ class LocalTLSRoundtrip(unittest.TestCase):
             pid_text=(folder/'pid').read_text();pid,start=map(int,pid_text.split())
             # Wrong start-time metadata must not signal a live daemon.
             (folder/'pid').write_text(f'{pid} {start+1}\n')
-            self.assertEqual(self.command('cancel',folder),'ENDED')
+            self.assertEqual(self.command('cancel',folder),'PENDING')
             (folder/'pid').write_text(pid_text)
             self.assertEqual(self.command('cancel',folder),'OK')
             self.wait_for(lambda: self.command('status',folder)=='ENDED')
             self.assertNotIn(self.api.session['session'],self.broker.sessions)
         finally:
             self.command('cancel',folder)
+
+    def test_renewal_lost_reply_recovers_but_undelivered_request_is_not_acknowledged(self):
+        for fault in ('lost-reply','not-delivered'):
+            folder=self.folder/fault;folder.mkdir(mode=0o700)
+            self.assertEqual(self.command('start',folder,self.url,str(self.cert)),'STARTED')
+            try:
+                state=self.wait_for(lambda: (s if s.startswith('PSA1\nconnected\n') else None) if (s:=self.command('status',folder)) else None)
+                d=self.broker.developer('pair',{'code':state.splitlines()[2]},self.operator,'127.0.0.1')
+                with self.broker.lock:
+                    before=self.broker.sessions[d['session']]['device']
+                    seq=self.broker.sessions[d['session']]['seq']
+                type(self).renew_fault=fault
+                self.assertEqual(self.command('renew',folder),'OK')
+                def recovered():
+                    with self.broker.lock:return self.broker.sessions[d['session']]['seq']>=seq+3
+                self.wait_for(recovered)
+                if fault=='lost-reply':
+                    self.wait_for(lambda: self.command('renew-status',folder)=='CONFIRMED')
+                    with self.broker.lock:self.assertNotEqual(self.broker.sessions[d['session']]['device'],before)
+                else:
+                    self.assertEqual(self.command('renew-status',folder),'PENDING')
+                    with self.broker.lock:self.assertEqual(self.broker.sessions[d['session']]['device'],before)
+            finally:
+                type(self).renew_fault=None
+                self.command('cancel',folder)
+                self.wait_for(lambda: self.command('status',folder)=='ENDED')
+
+    def test_lock_without_pid_is_pending_and_cancel_is_idempotent(self):
+        folder=self.folder/'cleanup-lock';folder.mkdir(mode=0o700)
+        self.assertEqual(self.command('cancel',folder),'ENDED')
+        with (folder/'lock').open('w') as lock:
+            os.chmod(folder/'lock',0o600)
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            self.assertEqual(self.command('status',folder),'PENDING')
+            self.assertEqual(self.command('cancel',folder),'PENDING')
+        self.assertEqual(self.command('status',folder),'ENDED')
+        self.assertEqual(self.command('cancel',folder),'ENDED')
+
+    def test_unprotected_daemon_stays_online_without_installing_power_guard(self):
+        # Normal production code on this sandbox has no supported stock power
+        # profile. It must not exit at the first successful poll.
+        binary=self.folder/'assist-device-unprotected'
+        subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','-o',str(binary),str(ROOT/'tools/assist_device.c')],check=True,capture_output=True)
+        folder=self.folder/'unprotected';folder.mkdir(mode=0o700)
+        def command(action,*extra):
+            return subprocess.check_output([str(binary),action,str(folder),*extra],text=True).strip()
+        self.assertEqual(command('start',self.url,str(self.cert)),'STARTED')
+        try:
+            self.wait_for(lambda: command('status').startswith('PSA1\nconnected\n'))
+            self.assertEqual((folder/'power.status').read_text(),'unsupported\n')
+            def polled():
+                with self.broker.lock:
+                    return any(s['seq']>=3 for s in self.broker.sessions.values() if not s['paired'])
+            self.wait_for(polled)
+            self.assertTrue(command('status').startswith('PSA1\nconnected\n'))
+        finally:
+            command('cancel')
+            self.wait_for(lambda: command('status')=='ENDED')
 
     def test_tls_rejects_untrusted_and_insecure_origin(self):
         folder=self.folder/'untrusted';folder.mkdir(mode=0o700)

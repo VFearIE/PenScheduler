@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),cp=require('node:child_process'),assert=require('node:assert/strict');
 const read=p=>fs.readFileSync(p,'utf8'), old=process.argv[2]
-const code=['core','journal','assist','startup','speaker','page','actions','network','lifecycle'].map(n=>read('view/'+n+'.js')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('/*HOLD_SOURCE*/null',()=>JSON.stringify(read('view/hold.sh'))).replace('/*SMOOTH_SOURCE*/null',()=>JSON.stringify(read('view/smooth.sh')))
+const code=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(n=>read('view/'+n+'.js')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('/*HOLD_SOURCE*/null',()=>JSON.stringify(read('view/hold.sh'))).replace('/*SMOOTH_SOURCE*/null',()=>JSON.stringify(read('view/smooth.sh')))
 const root=fs.mkdtempSync('/tmp/ps-up-'),d='/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/data', D=root+d, H=root+'/userdisk/skip_re/skip_login.sh';fs.mkdirSync(D,{recursive:true});
 const write=(p,v)=>fs.writeFileSync(p,v,{mode:0o700});
 const file=(n)=>D+'/'+n

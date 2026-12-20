@@ -87,6 +87,10 @@ try {
     const good = await run()
     assert.deepEqual(good.result, {ok:true, ms10:1800,ms60:1800,accepted10:true,accepted60:true,ticks10:10, ticks60:20, ratio:2, effective:true})
     assert.deepEqual(good.calls, [10,true,statCmd,statCmd,'stop',60,true,statCmd,statCmd,'stop'])
+    assert.equal((await run({frames:[0,20,20,55]})).result.effective,true,'exact 1.75 accepted');
+    assert.equal((await run({frames:[0,20,20,54]})).result.effective,false,'1.70 rejected');
+    assert.equal((await run({frames:[0,20,20,55],set:()=>false})).result.effective,false,'rejected API remains reference-only');
+    console.log('PASS 1.75 exact boundary, lower ratio rejected, reference-only gate retained');
     drift=900;assert.equal((await run()).result.err,'timing_unstable');drift=0
     const legacy = await run({set: async () => {}, frames:[10,20,30,42]})
     assert.deepEqual(legacy.result, {ok:true, ms10:1800,ms60:1800,accepted10:false,accepted60:false,ticks10:10, ticks60:12, ratio:1.2, effective:false})

@@ -1,15 +1,21 @@
-<template><div class="restore"><image class="restoreIcon" :src="icon"></image><div class="restoreWords"><text class="restoreTitle">笔上调度已经介入</text><text class="restoreSubtitle">正在恢复您的帧率…</text></div></div></template>
+<template><div class="restore" :style="restoreStyle"><image class="restoreIcon" :style="iconStyle" :src="icon"></image><div class="restoreWords"><text class="restoreTitle" :style="titleStyle">笔上调度已经介入</text><text class="restoreSubtitle" :style="subtitleStyle">正在恢复您的帧率…</text></div></div></template>
 <script>
+import restoreIconImg from '../../../images/restore_icon.png'
 // A short-lived page is supported on stock firmware without persistent service privileges.
 export default {
- data(){return {icon:(typeof $workspace==='string'?$workspace.replace(/\/+$/,'')+'/':'')+'app_icon.png'}},
+ data(){
+    let w=936,h=280
+    try{const screen=typeof $falcon!=='undefined'&&$falcon.getScreenInfo?$falcon.getScreenInfo():null;if(screen&&screen.width&&screen.height){w=screen.width;h=screen.height}}catch(_){}
+    const scale=Math.min(1,w/680,h/220),size=Math.round(156*scale)
+    return {icon:restoreIconImg,restoreStyle:{padding:Math.round(20*scale)+'px'},iconStyle:{width:size+'px',height:size+'px',marginRight:Math.round(30*scale)+'px'},titleStyle:{fontSize:Math.round(32*scale)+'px'},subtitleStyle:{fontSize:Math.round(28*scale)+'px'}}
+ },
  async mounted(){
     const dir=typeof $dataDir==='string'?$dataDir.replace(/\/{2,}/g,'/').replace(/\/$/,''):''
     const shell=async cmd=>String((await require('bridge').Shell.execAsync(cmd)).output||'').trim()
     try{
         if(!/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/data$/.test(dir))return
         const validate=`cd ${dir} || exit 1
-[ -x boot.sh ] && [ ! -L boot.sh ] && [ -f resume.pending ] && [ ! -L resume.pending ] || exit 1
+[ ! -e reset.pending ] && [ ! -L reset.pending ] && [ -x boot.sh ] && [ ! -L boot.sh ] && [ -f resume.pending ] && [ ! -L resume.pending ] || exit 1
 read -r stamp target ticket < resume.pending || exit 1
 p=$(pidof miniapp); case "$p" in ''|*[!0-9]*) exit 1;; esac
 read -r stat < /proc/$p/stat || exit 1; set -- $stat
@@ -51,6 +57,7 @@ fi
         const mod=require('fpsctl'), read=()=>JSON.parse(mod.probe())
         const before=read()
         if(!before.ok||!before.hasGetter)return
+        if(await shell('test ! -e '+dir+'/reset.pending && echo ACTIVE')!=='ACTIVE')return
         if(before.fps!==target && !JSON.parse(mod.setFps(target)).ok)return
         const after=read()
         if(!after.ok || after.fps!==target || after.intervalMs!==Math.floor(1000/target))return

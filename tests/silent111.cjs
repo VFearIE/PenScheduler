@@ -1,10 +1,10 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const read=f=>fs.readFileSync(f,'utf8');let now=1000;const jobs={},records={},calls=[];
-const parts=['core','journal','assist','startup','speaker','page','actions','network','lifecycle'];
+const parts=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'];
 const code=parts.map(n=>read('view/'+n+'.js')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=');
 const env={console,Date:{now:()=>now},setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerOpenImg:'',speakerMutedImg:'',require:()=>{throw Error('unexpected native load')}};
 vm.runInNewContext(code+'\nthis.parse=speakerParse;save=async(d,k,v)=>{records[k]=v;return true};load=async(d,k)=>records[k]||\'\';speakerPrepare=async()=>true;speakerRun=async(d,a)=>{calls.push(a);return {ok:true,route:a===\'disable\'?\'blocked\':\'ready\'}};',Object.assign(env,{records,calls}));
-const p=Object.assign(env.root.data(),env.root.methods,{ready:true,dir:'/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data',_jobs:{},later:(n,f)=>{jobs[n]=f},readStartup:async()=>{}});
+const p=Object.assign(env.root.data(),env.root.methods,{ready:true,silentAvailable:true,dir:'/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data',_jobs:{},later:(n,f)=>{jobs[n]=f},readStartup:async()=>{}});
 (async()=>{
  await p.toggleSilent();assert.equal(p.modal,'silentInfo');assert.equal(p.silentInfoLeft,3);assert.equal(calls.length,0);await p.closeSilentInfo();assert.equal(records.silent_seen,undefined);
  now=3999;jobs.silentInfoTimer();assert.equal(p.silentInfoLeft,1);await p.closeSilentInfo();assert.equal(p.modal,'silentInfo');

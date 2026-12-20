@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +22,8 @@ MAX_COMMAND = 4096
 MAX_OUTPUT = 32768
 COMMAND_TIMEOUT = 8
 MAX_BODY = MAX_OUTPUT * 2 + 2048
+MAX_WAIT = 10
+LONGPOLL_SLOTS = 16
 
 
 class Reject(Exception):
@@ -44,6 +47,8 @@ class Broker:
         self.operator = hashlib.sha256(operator_token.encode()).digest()
         self.clock = clock
         self.lock = threading.RLock()
+        self.changed = threading.Condition(self.lock)
+        self.waiting = set()
         self.sessions = {}
         self.limits = {}
 
@@ -61,6 +66,7 @@ class Broker:
         for sid, s in list(self.sessions.items()):
             if now >= s['expires']:
                 del self.sessions[sid]
+                self.changed.notify_all()
                 continue
             c = s.get('command')
             if c and c['state'] != 'finished':
@@ -94,18 +100,19 @@ class Broker:
         require(seq > s['seq'], 409, 'replayed request')
         s['seq'] = seq
         s['seen'] = self.clock()
+        self.changed.notify_all()
         return s
 
-    def wire(self, s, seq, command=None):
+    def wire(self, s, seq, command=None, remaining=None):
         # Strict fixed line format; never echo command data into UI status.
         c = command or {}
         return '\n'.join(['PSA1', str(seq), s['id'], s['device'], s['code'],
-                          str(max(0, int(s['expires'] - self.clock()))),
+                          str(max(0, int(s['expires'] - self.clock())) if remaining is None else remaining),
                           'paired' if s['paired'] else 'waiting' if self.clock() < s['pair_until'] else 'code_expired',
                           c.get('id', '-'), str(COMMAND_TIMEOUT if c else 0),
                           c.get('hex', '-')]) + '\n'
 
-    def device(self, action, data, ip):
+    def device(self, action, data, ip, metadata=None):
         with self.lock:
             self.gc()
             if action == 'register':
@@ -122,10 +129,14 @@ class Broker:
                          developer='', command=None, result=None,board=data.get('board','') if isinstance(data.get('board',''),str) and re.fullmatch('[A-Za-z0-9_.-]{1,64}',data.get('board','')) else '')
                 self.sessions[sid] = s
                 return self.wire(s, 0)
+            raw_wait = data.get('wait', '0') if action == 'poll' else '0'
+            require(isinstance(raw_wait, str) and re.fullmatch(r'(?:[0-9]|10)', raw_wait) is not None)
+            wait = int(raw_wait)
             s = self.device_session(data)
             seq = s['seq']
             if action == 'stop':
                 del self.sessions[s['id']]
+                self.changed.notify_all()
                 return 'STOPPED\n'
             if action == 'renew':
                 s['expires'] = self.clock() + TTL
@@ -134,14 +145,49 @@ class Broker:
                 # Renewal keeps the same session and visible pairing code.
                 if not s['paired']:
                     s['pair_until'] = s['expires']
+                self.changed.notify_all()
                 return self.wire(s, seq)
             if action == 'poll':
-                c = s['command']
-                if c and c['state'] == 'queued':
-                    c['state'] = 'delivered'
-                    c['delivered'] = self.clock()
-                    return self.wire(s, seq, c)
-                return self.wire(s, seq)
+                # Negotiated wait responses describe remaining TTL at acceptance,
+                # not after waiting. This avoids moving the local deadline earlier
+                # by ten seconds on every empty response. Old wire is unchanged.
+                accepted = self.clock()
+                remaining = max(0, int(s['expires'] - accepted)) if wait else None
+                if metadata is not None and wait:
+                    metadata['X-PenAssist-TTL'] = 'request'
+                    metadata['X-PenAssist-Poll'] = 'fallback'
+                deadline = time.monotonic() + min(wait, max(0, s['expires'] - accepted))
+                admitted = False
+                try:
+                    while True:
+                        self.gc()
+                        require(self.sessions.get(s['id']) is s, 401, 'session ended')
+                        require(s['seq'] == seq, 409, 'superseded request')
+                        supplied = data.get('token', '')
+                        require(hmac.compare_digest(s['device'], supplied) or
+                                (self.clock() < s.get('previous_until', 0) and
+                                 hmac.compare_digest(s.get('previous', ''), supplied)), 401, 'session ended')
+                        c = s['command']
+                        if c and c['state'] == 'queued':
+                            c['state'] = 'delivered'
+                            c['delivered'] = self.clock()
+                            return self.wire(s, seq, c, remaining)
+                        left = min(deadline - time.monotonic(), s['expires'] - self.clock())
+                        if not wait or left <= 0:
+                            return self.wire(s, seq, remaining=remaining)
+                        if not admitted:
+                            if s['id'] in self.waiting or len(self.waiting) >= LONGPOLL_SLOTS:
+                                return self.wire(s, seq, remaining=remaining)
+                            self.waiting.add(s['id'])
+                            admitted = True
+                            if metadata is not None:
+                                metadata['X-PenAssist-Poll'] = 'wait'
+                        # Condition.wait releases the RLock, including recursive
+                        # acquisition; every wake rechecks revocation/seq/TTL.
+                        self.changed.wait(left)
+                finally:
+                    if admitted:
+                        self.waiting.discard(s['id'])
             if action == 'result':
                 c = s['command']
                 require(c is not None and c['state'] == 'delivered' and data.get('command') == c['id'], 409, 'unexpected result')
@@ -169,15 +215,24 @@ class Broker:
                 s = next((s for s in self.sessions.values() if hmac.compare_digest(s['code'], code) and not s['paired'] and self.clock() < s['pair_until'] and self.clock() - s['seen'] < LEASE), None)
                 require(s is not None, 404, 'code unavailable')
                 s['paired'] = True
+                self.changed.notify_all()
                 s['developer'] = token()
                 return dict(session=s['id'], developer_token=s['developer'], remaining=int(s['expires'] - self.clock()), max_timeout=COMMAND_TIMEOUT)
             s = self.sessions.get(data.get('session', ''))
             require(s is not None and s['paired'] and hmac.compare_digest(s['developer'], str(data.get('developer_token', ''))), 401, 'session ended')
             if action == 'stop':
                 del self.sessions[s['id']]
+                self.changed.notify_all()
                 return {'ok': True}
             if action == 'status':
-                return dict(remaining=max(0, int(s['expires'] - self.clock())), state='paired' if self.clock() - s['seen'] < LEASE else 'offline', result=s['result'])
+                age = max(0, self.clock() - s['seen'])
+                c = s['command']
+                # Authenticated request freshness is separate from pairing and
+                # from successful command execution. Expose no credentials.
+                return dict(remaining=max(0, int(s['expires'] - self.clock())),
+                            state='paired' if age < LEASE else 'offline',
+                            heartbeat_age=round(age, 3), lease_seconds=LEASE,
+                            command_state=c['state'] if c else 'idle', result=s['result'])
             if action == 'command':
                 require(self.clock() - s['seen'] < LEASE, 409, 'device offline')
                 script = data.get('script')
@@ -194,6 +249,7 @@ class Broker:
                 cid = token()
                 s['command'] = dict(id=cid, hex=script.encode().hex(), state='queued', created=self.clock())
                 s['result'] = None
+                self.changed.notify_all()
                 return dict(command=cid, timeout=COMMAND_TIMEOUT)
             raise Reject(404, 'not found')
 
@@ -207,6 +263,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         wire = self.path.startswith('/assist/v1/device/')
+        metadata = {}
         try:
             require(self.client_address[0] in ('127.0.0.1', '::1'), 403, 'local proxy required')
             # Reverse proxy MUST overwrite this header, and MUST expose only HTTPS.
@@ -230,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
                 fields = parse_qs(raw.decode('ascii'), keep_blank_values=True, strict_parsing=True, max_num_fields=12)
                 require(all(len(v) == 1 for v in fields.values()))
                 data = {k: v[0] for k, v in fields.items()}
-                content = self.server.broker.device(self.path[len('/assist/v1/device/'):], data, ip).encode()
+                content = self.server.broker.device(self.path[len('/assist/v1/device/'):], data, ip, metadata).encode()
             else:
                 require(self.path.startswith('/assist/v1/developer/'), 404, 'not found')
                 require(self.headers.get('Content-Type') == 'application/json')
@@ -258,11 +315,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
+        for name, value in metadata.items():
+            self.send_header(name, value)
         self.send_header('Connection', 'close')
-        self.end_headers()
         try:
+            self.end_headers()
             self.wfile.write(content)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
             pass
         self.close_connection = True
 

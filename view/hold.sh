@@ -1,9 +1,9 @@
 #!/bin/sh
-# HOLD108 PenScheduler 1.1.1. Active only while the user has enabled hold.
+# HOLD108 PenScheduler 1.1.2. Active only while the user has enabled hold.
 D='__DIR__'
 cd "$D" || exit 1
 umask 077
-[ -x boot.sh ] || exit 0
+[ -x boot.sh ] && [ ! -e reset.pending ] || exit 0
 exec 9>hold.lock || exit 1
 flock -n 9 || exit 0
 CFG='/etc/miniapp/resources/cfg.json'
@@ -45,7 +45,7 @@ target() {
     fps=$(cat target_fps 2>/dev/null) || return 1
     case "$fps" in 10|20|30|45|48|60) return 0;; *) return 1;; esac
 }
-active() { [ -x "$D/boot.sh" ] && { [ "$POLICY" = S ] || [ -f "$D/target_fps" ]; } && [ "$D/boot.sh" -ef "$0" ]; }
+active() { [ ! -e "$D/reset.pending" ] && [ -x "$D/boot.sh" ] && { [ "$POLICY" = S ] || [ -f "$D/target_fps" ]; } && [ "$D/boot.sh" -ef "$0" ]; }
 restore_page() {
     forced=0
     if [ "$(cat model_mode 2>/dev/null)" = C ] && [ "$(cat model_route_v110 2>/dev/null)" = C ]; then forced=1; fi

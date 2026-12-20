@@ -704,7 +704,7 @@ export async function probeFps(sh, setFps, driveRedraw) {
         }
         if(out.ms10<1600 || out.ms60<1600 || out.ms10>2200 || out.ms60>2200 || Math.abs(out.ms60-out.ms10)>180)return {...out,err:'timing_unstable'}
         out.ratio = Math.round(100 * out.ticks60 / out.ticks10) / 100
-        out.effective = !out.referenceOnly && out.accepted10 && out.accepted60 && out.ticks60 >= 2 * out.ticks10
+        out.effective = !out.referenceOnly && out.accepted10 && out.accepted60 && out.ticks60 >= 1.75 * out.ticks10
         if(out.referenceOnly)out.reason='set_unconfirmed' 
         out.ok = true
     } catch (_) { out.err = stage }

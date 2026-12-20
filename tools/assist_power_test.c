@@ -96,8 +96,19 @@ int main(void){
     child=fork();assert(child>=0);if(!child){power_gate(7,gateargs);_exit(97);}
     assert(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));assert(!*watch_unmounts);
     munmap(watch_unmounts,sizeof(int));watch_unmounts=NULL;
+    /* ENDED requires the shared cleanup lock and no live private guard. */
+    unlinkat(rootfd,"power.lease",0);assert(cleanup_complete());assert(session_idle()==1);
+    int held=safeopen("lock",O_RDWR);assert(held>=0 && !flock(held,LOCK_EX|LOCK_NB));
+    assert(session_idle()==0);close(held);assert(session_idle()==1);
+    assert(power_lease(nowsec()+20));assert(!cleanup_complete());unlinkat(rootfd,"power.lease",0);
+    assert(!linkat(rootfd,"target",rootfd,"power-wrapper.sh",0));assert(!cleanup_complete());
+    char mountstate[256];snprintf(mountstate,sizeof mountstate,"PAP1 %ld %llu 71 %llu %llu\n",(long)getpid(),born,(unsigned long long)st.st_dev,(unsigned long long)st.st_ino);
+    assert(atomictext("power.mount",mountstate));unlinkat(rootfd,"power-wrapper.sh",0);
+    assert(!cleanup_complete()); /* Unlinked private wrapper still mounted. */
+    assert(!renameat(rootfd,"target",rootfd,"old-target"));writefile("target","restored",8);
+    assert(cleanup_complete()); /* Stale metadata, different restored inode. */
     /* No sudo, real mounts, sysfs writes or device networking used. */
-    const char *files[]={"target","profile","power.lease","power.release","power-original.sh","lock",NULL};for(int i=0;files[i];i++)unlinkat(rootfd,files[i],0);
+    const char *files[]={"target","old-target","profile","power.lease","power.release","power.mount","power-original.sh","lock",NULL};for(int i=0;files[i];i++)unlinkat(rootfd,files[i],0);
     close(rootfd);rmdir(tmp);
     puts("PASS power: lease/cancel/expiry/dead owner/new generation/foreign mount+inode/profile/watcher");return 0;
 }
