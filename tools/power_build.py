@@ -19,5 +19,5 @@ if any(struct.unpack_from('<I',b,phoff+i*size)[0]==3 for i in range(count)):rais
 target.chmod(0o700)
 from power_profiles import PROFILE_SPECS
 m={'target':'aarch64-linux-musl','static':True,'size':len(b),'sha256':hashlib.sha256(b).hexdigest(),'profiles':[spec[1] for spec in PROFILE_SPECS]}
-m['sources']={str(path.relative_to(ROOT)):{'size':path.stat().st_size,'sha256':hashlib.sha256(path.read_bytes()).hexdigest()} for path in (ROOT/'native/power/awake.c',ROOT/'native/power/profiles.c',ROOT/'native/power/profiles.h',ROOT/'tools/power_profiles.py',ROOT/'tools/power_build.py')}
+m['sources']={str(path.relative_to(ROOT)):{'size':path.stat().st_size,'sha256':hashlib.sha256(path.read_bytes()).hexdigest()} for path in (ROOT/'native/power/awake.c',ROOT/'native/power/input_config_match.h',ROOT/'native/power/profiles.c',ROOT/'native/power/profiles.h',ROOT/'tools/power_profiles.py',ROOT/'tools/power_build.py')}
 (a.out/'power-manifest.json').write_text(json.dumps(m,indent=2)+'\n');print(json.dumps(m))

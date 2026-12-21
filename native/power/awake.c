@@ -21,6 +21,7 @@
 #include <limits.h>
 #include <ctype.h>
 #include "profiles.h"
+#include "input_config_match.h"
 
 /* No stock sleep or display command is executed, even during rollback. */
 #ifndef POWER_TEST
@@ -55,6 +56,11 @@ static int safe_path(const char *p){
 static ssize_t readfile(const char *path,void *b,size_t cap){int f=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);if(f<0)return -1;ssize_t n=read(f,b,cap);close(f);return n;}
 static int textfile(const char *path,char *b,size_t cap){ssize_t n=readfile(path,b,cap-1);if(n<0)return 0;b[n]=0;return 1;}
 static int localread(const char *name,char *b,size_t cap){int f=openat(rootfd,name,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);if(f<0)return 0;struct stat st;int ok=!fstat(f,&st)&&S_ISREG(st.st_mode)&&st.st_uid==0&&!(st.st_mode&077);ssize_t n=ok?read(f,b,cap-1):-1;close(f);if(n<0)return 0;b[n]=0;return 1;}
+static int write_complete(int fd,const void *data,size_t size){
+ const unsigned char *p=data;size_t sent=0;
+ while(sent<size){ssize_t n=write(fd,p+sent,size-sent);if(n<0&&errno==EINTR)continue;if(n<=0)return 0;sent+=(size_t)n;}
+ return 1;
+}
 static int atom(const char *name,const char *text){
  char tmp[128];snprintf(tmp,sizeof tmp,".%s.%ld",name,(long)getpid());
  int f=openat(rootfd,tmp,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);if(f<0)return 0;
@@ -100,6 +106,19 @@ static int exact(const char *path,const unsigned char *bytes,size_t n){
  int ok=!fstat(f,&s)&&S_ISREG(s.st_mode)&&s.st_uid==0&&!(s.st_mode&022)&&s.st_size==(off_t)n;
  unsigned char *b=malloc(n+1);if(!b)ok=0;else if(ok)ok=read(f,b,n+1)==(ssize_t)n&&!memcmp(b,bytes,n);
  free(b);close(f);return ok;
+}
+static int reviewed_input_config(const char *path,const unsigned char *reference,size_t reference_n){
+ /* Atomic stock rename is valid; partial/truncated reads are never accepted. */
+ int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);if(fd<0)return 0;
+ struct stat before,after;int ok=!fstat(fd,&before)&&S_ISREG(before.st_mode)&&before.st_uid==0&&!(before.st_mode&022)&&before.st_size>0&&before.st_size<=65536;
+ unsigned char *bytes=ok?malloc((size_t)before.st_size+1):NULL;
+ if(!bytes)ok=0;
+ if(ok){size_t total=0,need=(size_t)before.st_size+1;
+  while(total<need){ssize_t n=read(fd,bytes+total,need-total);if(n<0&&errno==EINTR)continue;if(n<0){ok=0;break;}if(!n)break;total+=(size_t)n;}
+  ok=ok&&total==(size_t)before.st_size&&!fstat(fd,&after)&&after.st_size==before.st_size&&after.st_mtim.tv_sec==before.st_mtim.tv_sec&&after.st_mtim.tv_nsec==before.st_mtim.tv_nsec;
+  if(ok)ok=stock_idle_config_matches(bytes,total,reference,reference_n);
+ }
+ free(bytes);close(fd);return ok;
 }
 static int board_profile(void){
  unsigned char compatible[1024];
@@ -149,7 +168,9 @@ static void output(int ok,const char *why){struct owners o;readowners(&o);int pr
  if(!live){protected=0;pid=0;char pending[512];if(localread("cleanup.receipt",pending,sizeof pending)){ok=0;if(!why)why="cleanup-pending";}}printf("{\"ok\":%s,\"protected\":%s,\"user\":%s,\"assist\":%s,\"profile\":\"%s\",\"reason\":\"%s\",\"service_pid\":%ld}\n",ok?"true":"false",protected?"true":"false",o.user?"true":"false",owner_live(&o)?"true":"false",stock_profile_name(profile),why?why:(live?state:"idle"),(long)pid);}
 static int preflight(void){prof=board_profile();if(prof<0){reason="unsupported-board";return 0;}
  if(mount_id()!=0){reason="foreign-mount";return 0;}
- const struct stock_profile *p=&profiles[prof];if(!exact(STOCK,p->sleep,p->sleep_n)||!exact(CONFIG,p->config,p->config_n)||!exact(HANDLE,p->handle,p->handle_n)){reason="unreviewed-stock-profile";return 0;}
+ const struct stock_profile *p=&profiles[prof];if(!exact(STOCK,p->sleep,p->sleep_n)){reason="stock-sleep-mismatch";return 0;}
+ if(!reviewed_input_config(CONFIG,p->config,p->config_n)){reason="input-config-mismatch";return 0;}
+ if(!exact(HANDLE,p->handle,p->handle_n)){reason="input-handler-mismatch";return 0;}
  struct process idle;if(!find_idle(&idle)){reason="idle-daemon-missing-ambiguous-or-paused";return 0;}
  if(running_sleep()){reason="stock-sleep-already-running";return 0;}
  /* Existing low-frequency/manual-screen state is retained. Guard suppresses
@@ -208,7 +229,7 @@ static int install_guard(void){
  int stopped=0;for(int i=0;i<50;i++){struct process p;if(procinfo(tx->idle.pid,&p)&&sameprocess(&tx->idle)&&(p.state=='T'||p.state=='t')){stopped=1;break;}pause_ms(10);}
  if(!stopped||running_sleep()){reason="idle-stop-or-sleep-race";return 0;}
  if(mount_id()!=0||!exact(STOCK,profiles[prof].sleep,profiles[prof].sleep_n)){reason="stock-target-changed";return 0;}
- char source[PATH_MAX];snprintf(source,sizeof source,"%s/sleep-gate.sh",rootdir);
+ char source[PATH_MAX+32];int source_n=snprintf(source,sizeof source,"%s/sleep-gate.sh",rootdir);if(source_n<0||(size_t)source_n>=sizeof source){reason="wrapper-path-too-long";return 0;}
  tx->mount_intent=1;if(!receipt_save()){tx->mount_intent=0;reason="transaction-save-failed";return 0;}__sync_synchronize();
  if(mount(source,STOCK,NULL,MS_BIND,NULL)){tx->mount_intent=0;reason="sleep-gate-mount-failed";return 0;}
  tx->mountid=mount_id();if(!receipt_save()){reason="transaction-save-failed";return 0;}if(!owned_mount()||running_sleep()){reason="sleep-gate-verify-failed";return 0;}
@@ -242,8 +263,8 @@ static int run_service(int readyfd){
  int ready=poll(&p,1,1500)>0&&read(channel[0],&ack,1)==1&&ack=='W';
  signal(SIGPIPE,SIG_IGN);signal(SIGTERM,onstop);signal(SIGINT,onstop);signal(SIGHUP,SIG_IGN);signal(SIGUSR1,SIG_IGN);
  int installed=ready&&install_guard();
- if(installed){setstatus(1,"protected");if(readyfd>=0){ack='Y';write(readyfd,&ack,1);close(readyfd);readyfd=-1;}}
- else{setstatus(0,reason);if(readyfd>=0){ack='N';write(readyfd,&ack,1);close(readyfd);readyfd=-1;}}
+ if(installed){setstatus(1,"protected");if(readyfd>=0){ack='Y';if(!write_complete(readyfd,&ack,1)){stopping=1;reason="ready-response-failed";}close(readyfd);readyfd=-1;}}
+ else{setstatus(0,reason);if(readyfd>=0){char failed[128];int n=snprintf(failed,sizeof failed,"N%s\n",reason);if(n<=0||(size_t)n>=sizeof failed||!write_complete(readyfd,failed,(size_t)n))reason="ready-response-failed";close(readyfd);readyfd=-1;}}
  while(installed&&!stopping){
   struct owners o;readowners(&o);if(!o.user&&!owner_live(&o))break;
   if(!sameprocess(&tx->idle)||!owned_mount()){reason="guard-ownership-lost";break;}
@@ -274,8 +295,17 @@ static int ensure_service(void){
   /* Do not inherit the caller's command flock into service/watchdog. */
   for(int fd=3;fd<4096;fd++)if(fd!=rootfd&&fd!=channel[1])close(fd);
   setsid();int nullfd=open("/dev/null",O_RDWR);if(nullfd>=0){dup2(nullfd,0);dup2(nullfd,1);dup2(nullfd,2);if(nullfd>2)close(nullfd);}int rc=run_service(channel[1]);_exit(rc?0:1);}
- close(channel[1]);struct pollfd p={channel[0],POLLIN,0};char b=0;int ok=poll(&p,1,3000)>0&&read(channel[0],&b,1)==1&&b=='Y';close(channel[0]);
- if(!ok){int state;waitpid(child,&state,WNOHANG);reason="not-protected";}return ok;
+ close(channel[1]);struct pollfd p={channel[0],POLLIN,0};char response[128];ssize_t size=-1;
+ if(poll(&p,1,3000)>0)size=read(channel[0],response,sizeof response-1);close(channel[0]);
+ int ok=size==1&&response[0]=='Y';
+ if(!ok){int state;waitpid(child,&state,WNOHANG);reason="not-protected";
+  /* Child failure is an atomic bounded frame, not a stale status file. */
+  static char startup_failure[96];
+  if(size>2&&response[0]=='N'&&response[size-1]=='\n'&&(size_t)(size-2)<sizeof startup_failure){
+   int valid=1;for(ssize_t i=1;i<size-1;i++)if(!((response[i]>='a'&&response[i]<='z')||response[i]=='-'))valid=0;
+   if(valid){memcpy(startup_failure,response+1,(size_t)size-2);startup_failure[size-2]=0;reason=startup_failure;}
+  }
+ }return ok;
 }
 static int wait_released(void){
  for(int i=0;i<60;i++){int f=lockfile("service.lock",1);if(f>=0){close(f);return recover_orphan();}pause_ms(50);}reason="cleanup-pending";return 0;

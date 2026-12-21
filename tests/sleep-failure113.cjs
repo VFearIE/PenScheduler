@@ -1,0 +1,7 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const src=['core','journal','assist','startup','speaker','awake','reset','desktop','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=');
+const e={console,setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerOpenImg:'',speakerMutedImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:''};vm.runInNewContext(src,e);
+function page(){return Object.assign(e.root.data(),e.root.methods,{ready:true,visible:true,enhancementExpanded:true,sleepSeen:true,sleepAvailable:true,dir:'/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data',_jobs:{},later(){},event(){}})}
+(async()=>{let p=page();p.updateSleep=async()=>{p.info('系统休眠未更改','闲置配置的执行规则发生变化，请上传运行日志。');return false};p.readSleep=async()=>{};await p.toggleSleep();assert.equal(p.title,'系统休眠未更改');assert.match(p.message,/闲置配置/);assert.doesNotMatch(p.message,/系统没有确认新的/);
+p=page();p.updateSleep=async()=>{p.adaptationUnsupported('系统休眠暂不支持','未适配');return false};p.readSleep=async()=>{};await p.toggleSleep();assert.equal(p.modal,'unsupported');assert.match(p.message,/上传运行日志/);
+console.log('PASS failed sleep toggle preserves precise helper failure or upload prompt instead of generic overwrite');})().catch(e=>{console.error(e);process.exitCode=1});

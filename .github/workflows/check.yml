@@ -44,7 +44,9 @@ jobs:
           node tests/unsupported-upload113.cjs
           node tests/header113.cjs
           node tests/sleep-refresh113.cjs
+          node tests/sleep-failure113.cjs
           node tests/awake-backend113.cjs
+          python3 tests/input-config113.py
           node tests/awake-boot113.cjs
           sudo python3 tools/power_test.py
           node tests/maintenance112.cjs

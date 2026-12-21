@@ -471,7 +471,7 @@ echo READY`
                 const next=!this.sleepEnabled
                 if(typeof this.updateSleep!=='function'){this.adaptationUnsupported('系统休眠暂不可用','主系统接口尚未就绪。');return}
                 const ok=await this.updateSleep(next)
-                if(!ok){if(typeof this.readSleep==='function')await this.readSleep();if(this.modal!=='unsupported')this.info('系统休眠未确认','系统没有确认新的休眠策略，请刷新状态后重试。');return}
+                if(!ok){if(typeof this.readSleep==='function')await this.readSleep();if(!['unsupported','info'].includes(this.modal))this.info('系统休眠未确认','系统没有确认新的休眠策略，请刷新状态后重试。');return}
                 this.sleepEnabled=next;this.sleepState=next?'已启用':'已关闭';this.sleepAvailable=true
                 this.event('setting.change',{setting:'sleep_mode',before:!next,after:next,ok:true})
             })

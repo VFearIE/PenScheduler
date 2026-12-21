@@ -63,3 +63,5 @@ The initial candidate was safely refused by probe because old ADB's PTY had conv
 ## Limits requiring honest presentation
 
 Pausing the idle daemon also pauses its configured key/switch, gsensor and LCD-ESD handlers. Falcon's independent manual screen handling is not modified, but manual-off behavior has not been live-tested. Do not promise manual touch/key behavior identical to stock while protected. This implementation targets automatic idle actions, not physical forced power-off, battery safety shutdown, thermal safety or arbitrary direct kernel suspend by an unrelated root process. It does not clear preexisting RTC alarms or acquire a kernel wakelock; it prevents the approved stock path from setting alarms or suspending Wi-Fi/BT/mem. No claim of all-day endurance, actual deep-sleep prevention under every service, reboot persistence on device, or final app-install validation is made. Bootstrap packaging is owned by the main integration and final app installation awaits the user.
+
+热修：input_config_match.h只忽略[Idle]定时器前缀的十进制秒数，不改变配置文件；原exact配置继续接受。校验不写死时间差，以兼容原厂运行时生成的参数。其他内容仍按对应profile核对。见docs/HOTFIX-1.1.3-SLEEP.md。

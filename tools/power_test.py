@@ -50,6 +50,16 @@ def released():
  raise AssertionError('not restored')
 try:
  check('probe exact profile',lambda:assert_(call('probe')['reason']=='reviewed-stock-profile'))
+ original_config=(T/'config').read_bytes()
+ for off in (60,180,1800,86400):
+  values=iter((off-30,off,off+600))
+  dynamic=re.sub(rb'(?m)^\d+s =',lambda _:str(next(values)).encode()+b's =',original_config)
+  (T/'config').write_bytes(dynamic)
+  check('dynamic idle '+str(off)+' protects and restores',lambda:(assert_(call('user-on')['protected']),call('user-off'),released()))
+  assert (T/'config').read_bytes()==dynamic
+ (T/'config').write_text('foreign config\n')
+ check('child startup preserves config mismatch reason',lambda:assert_(call('user-on',ok=False)['reason']=='input-config-mismatch'))
+ (T/'config').write_bytes(original_config)
  check('user owner activates independent service',lambda:assert_(call('user-on')['protected'] and statechar()=='T'))
  check('assist acquire overlaps user',lambda:assert_(call('assist-acquire',owner.pid,start(owner.pid),6)['assist']))
  check('user-off preserves active assist',lambda:assert_(call('user-off')['protected']))
@@ -118,7 +128,7 @@ try:
  (T/'fail-umount').unlink()
  check('orphan receipt recovers exact owned mount after both processes die',lambda:(call('reset'),released(),assert_(not (state/'cleanup.receipt').exists())))
  check('no fake audio markers or sys_config calls',lambda:assert_(all(x not in (ROOT/'native/power/awake.c').read_text() for x in ['mp3playing','of_keep_awake','freq_adj high','86400','execlp("hal-screen'])))
- assert count==31,count  # Preserve every original fault/recovery check above.
+ assert count==36,count  # Preserve every original fault/recovery check above.
  # A second board has its own state root; never reuse a first board's status.
  state=T/'longlife-state';state.mkdir(mode=0o700)
  compatible=T/'sys/firmware/devicetree/base/compatible'
@@ -129,7 +139,7 @@ try:
  check('longlife exact profile probe and output',lambda:assert_(call('probe')['profile']=='RK3562_Y02-1_V0'))
  for name in ('stock-sleep','config','handle'):
   target=T/name;original=target.read_bytes();target.write_bytes(original+b'\n')
-  check('longlife modified '+name+' refused',lambda:assert_(call('probe',ok=False)['reason']=='unreviewed-stock-profile'))
+  check('longlife modified '+name+' refused',lambda:assert_(call('probe',ok=False)['reason']=={'stock-sleep':'stock-sleep-mismatch','config':'input-config-mismatch','handle':'input-handler-mismatch'}[name]))
   assert target.read_bytes()==original+b'\n';target.write_bytes(original)
  compatible.write_bytes(b'rockchip,rk3562-y02-1-v11\0rockchip,rk3562\0')
  check('longlife other firmware identity refused',lambda:assert_(call('probe',ok=False)['reason']=='unsupported-board'))
@@ -139,7 +149,7 @@ try:
  check('longlife expiring assist activates exact profile',lambda:assert_(call('assist-acquire',owner.pid,start(owner.pid),5)['profile']=='RK3562_Y02-1_V0' and statechar()=='T'))
  time.sleep(5.4);released()
  check('longlife expiry restores without persistent intent',lambda:assert_(not call('status')['protected'] and not call('status')['user'] and not (state/'cleanup.receipt').exists()))
- print(json.dumps({'passed':count,'failed':0,'original_fault_checks':31,'longlife_checks':count-31,'coverage':'owner overlap/death/expiry/reset/PID reuse/watchdog/foreign mutations/exact profile'}))
+ print(json.dumps({'passed':count,'failed':0,'original_fault_checks':31,'dynamic_config_checks':5,'longlife_checks':count-36,'coverage':'owner overlap/death/expiry/reset/PID reuse/watchdog/foreign mutations/exact profile'}))
 finally:
  try:call('reset')
  except Exception:pass

@@ -46,6 +46,21 @@ async function readSleepState(page){
     const state=await awakeRun(page.dir,'status')
     applySleepStatus(page,state)
 }
+function sleepFailureMessage(reason){
+ const messages={
+  'stock-sleep-mismatch':'原厂深睡脚本与已适配版本不一致，请上传运行日志。',
+  'input-config-mismatch':'闲置配置的执行规则发生变化或正在改写，请重试；仍失败时请上传运行日志。',
+  'input-handler-mismatch':'原厂输入处理脚本与已适配版本不一致，请上传运行日志。',
+  'unreviewed-stock-profile':'原厂电源配置尚未确认，请上传运行日志。',
+  'foreign-mount':'原厂休眠入口存在其他挂载，未覆盖。',
+  'idle-daemon-missing-ambiguous-or-paused':'闲置守护缺失、存在多个实例或被其他功能暂停，请上传运行日志。',
+  'stock-sleep-already-running':'原厂休眠流程正在运行，本次未介入。',
+  'another-power-owner':'其他保活进程正在持有控制权，请稍后重试。',
+  'not-protected':'保活进程未能确认保护已建立，请重试并上传运行日志。',
+  'invalid-response':'保活程序未返回有效状态，请重试并上传运行日志。'
+ };
+ return messages[reason]||'保活或恢复尚未确认，请重试并上传运行日志。';
+}
 async function updateSleepState(page,next){
     const dir=page.dir
     if(!dir||page.resetBlocked)return false
@@ -58,9 +73,9 @@ async function updateSleepState(page,next){
     if(!result.ok||(next&&!result.protected)){
         await save(dir,'sleep_mode',before?'1':'0')
         await readSleepState(page)
-        const unsupported=result.reason==='unsupported-board'||result.reason==='unreviewed-stock-profile'
+        const unsupported=result.reason==='unsupported-board'
         if(unsupported&&typeof page.adaptationUnsupported==='function')page.adaptationUnsupported('系统休眠暂不支持','此设备或固件的电源策略尚未适配，未更改原厂策略。')
-        else page.info('系统休眠未更改','保活或恢复尚未确认，请刷新重试。')
+        else page.info('系统休眠未更改',sleepFailureMessage(result.reason))
         return false
     }
     if(!await syncAwakeBoot(dir,next)){
