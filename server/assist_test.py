@@ -313,26 +313,20 @@ class LocalTLSRoundtrip(unittest.TestCase):
         self.assertEqual(self.command('status',folder),'ENDED')
         self.assertEqual(self.command('cancel',folder),'ENDED')
 
-    def test_unprotected_daemon_stays_online_without_installing_power_guard(self):
-        # Normal production code on this sandbox has no supported stock power
-        # profile. It must not exit at the first successful poll.
+    def test_missing_shared_guard_never_registers_unprotected(self):
+        # 1.1.3 requires a reviewed shared guard before registration. Production
+        # on this sandbox has no sidecar/profile and must fail explicitly.
         binary=self.folder/'assist-device-unprotected'
         subprocess.run(['cc','-std=c11','-O2','-Wall','-Wextra','-Werror','-o',str(binary),str(ROOT/'tools/assist_device.c')],check=True,capture_output=True)
         folder=self.folder/'unprotected';folder.mkdir(mode=0o700)
         def command(action,*extra):
             return subprocess.check_output([str(binary),action,str(folder),*extra],text=True).strip()
+        with self.broker.lock: before=set(self.broker.sessions)
         self.assertEqual(command('start',self.url,str(self.cert)),'STARTED')
-        try:
-            self.wait_for(lambda: command('status').startswith('PSA1\nconnected\n'))
-            self.assertEqual((folder/'power.status').read_text(),'unsupported\n')
-            def polled():
-                with self.broker.lock:
-                    return any(s['seq']>=3 for s in self.broker.sessions.values() if not s['paired'])
-            self.wait_for(polled)
-            self.assertTrue(command('status').startswith('PSA1\nconnected\n'))
-        finally:
-            command('cancel')
-            self.wait_for(lambda: command('status')=='ENDED')
+        self.wait_for(lambda: command('status')=='ENDED')
+        self.assertEqual((folder/'power.status').read_text(),'not-protected\n')
+        with self.broker.lock: self.assertEqual(set(self.broker.sessions),before)
+        self.assertEqual(command('cancel'),'ENDED')
 
     def test_tls_rejects_untrusted_and_insecure_origin(self):
         folder=self.folder/'untrusted';folder.mkdir(mode=0o700)

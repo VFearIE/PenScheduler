@@ -12,8 +12,10 @@ export default {
             pendingModel:'',riskLeft:5,modelMode:'auto',autoClass:'未知',modelTitle:'自动',
             layoutMode:'auto', layoutLabel:'自动', layouts:MODES, isPortraitV:false,
             sw:936, sh:280, autoPortrait:false, shown:0, entered:false,
+            enhancementExpanded:false, enhancementAnimation:'idle', enhancementVisible:0,
+            sleepEnabled:false,sleepState:'读取中',sleepAvailable:false,sleepSeen:false,sleepInfoLeft:3,sleepNativeStatus:null,
             options:[LEVELS.slice(0,3),LEVELS.slice(3)], fps:30, fallback:30,
-            silent:false,silentSeen:false,silentAvailable:false,silentState:'读取中',silentInfoLeft:3,speakerMuted:speakerMutedImg,speakerOpen:speakerOpenImg,
+            silent:false,silentSeen:false,silentAvailable:false,silentState:'读取中',silentInfoLeft:3,speakerMuted:speakerMutedImg,speakerOpen:speakerOpenImg,sleepSunOn:sleepSunOnImg,sleepSunOff:sleepSunOffImg,enhancementChevron:enhancementChevronImg,
             pendingFps:0, selectedFps:0, pickRevision:0, appliedFps:0, savedFps:0, retired:'', hasHook:false,
             extreme:false,gpuMax:0,persistent:false, persistState:'读取中', persistNote:'点击开关更改启动设置',
             gpuMHz:'–',cores:[], battery:readings('').b, metrics:[{k:'temp',t:'温度',u:'℃'},{k:'voltage',t:'电压',u:'V'},{k:'current',t:'电流',u:'mA'}],
@@ -27,6 +29,21 @@ export default {
         desktopReloadWarning(){return DESKTOP_RELOAD_WARNING},
         rebootOptionStyle(){const space=Math.max(144,Math.min(860,this.sh-112));return {height:px(Math.floor((space-16)/2)),marginBottom:'8px'}},
         silentReadout(){return this.silentState==='已启用'?'启用':this.silentState==='已关闭'?'关闭':this.silentState==='暂不支持'?'不支持':'待确认'},
+        sleepReadout(){
+            const state=this.sleepNativeStatus
+            if(this.sleepState==='已启用'&&state&&state.ok&&state.protected)return '禁用'
+            if(this.sleepState==='已关闭'&&state&&state.ok&&!state.protected)return '原厂'
+            if(state&&state.ok&&state.protected)return '禁用'
+            return '待确认'
+        },
+        statusBarStacked(){return this.sw<650},
+        headerHeight(){return this.statusBarStacked?51:37},
+        headerBrandVisible(){return this.sw>=480},
+        headerReadoutStyle(){return {fontSize:px(this.sw<320?10:12)}},
+        headerDividerStyle(){return {marginLeft:px(this.sw<320?4:7),marginRight:px(this.sw<320?4:7)}},
+        headerStatusStyle(){return {flexDirection:this.statusBarStacked?'column':'row',alignItems:'flex-end',justifyContent:'center'}},
+        headerMetaStyle(){return {marginTop:this.statusBarStacked?'3px':'0px',marginLeft:this.statusBarStacked?'0px':'14px'}},
+
         silentDescription(){return SILENT_WARNING},
         silentWarning(){return SILENT_WARNING_RED},
         silentIconStyle(){return {width:px(this.isPortraitV?44:62),height:px(this.isPortraitV?44:62)}},
@@ -34,6 +51,50 @@ export default {
             const base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
             return {width:px(this.isPortraitV?Math.min(500,this.sw-16):base/2),height:px(this.isPortraitV?130:Math.min(310,Math.max(195,this.sh-45))),marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px'}
         },
+        enhancementDimension(){
+            const base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
+            const cardW=this.isPortraitV?Math.min(500,this.sw-16):base
+            const cardH=this.isPortraitV?260:Math.min(310,Math.max(195,this.sh-45))
+            return {width:this.isPortraitV?cardW:Math.round(cardW/2),height:this.isPortraitV?Math.round(cardH/2):cardH}
+        },
+        enhancementEntryBodyStyle(){
+            const d=this.enhancementDimension
+            return {width:px(Math.max(0,d.width-20)),height:px(Math.max(0,d.height-34))}
+        },
+        enhancementTitleStyle(){
+            const d=this.enhancementDimension,w=Math.max(0,d.width-20),h=Math.max(0,d.height-34)
+            return {left:'0px',top:'0px',width:px(this.isPortraitV?w*0.3:w),height:px(this.isPortraitV?h:h*0.3)}
+        },
+        enhancementTitleTextStyle(){
+            const d=this.enhancementDimension,w=Math.max(0,d.width-20),h=Math.max(0,d.height-34)
+            const size=Math.floor(Math.min(30,(this.isPortraitV?w*0.3:w)/2.2,(this.isPortraitV?h:h*0.3)/2.15))
+            return {fontSize:px(Math.max(16,size)),lineHeight:px(Math.max(18,size*1.05))}
+        },
+        enhancementTitleSecondCharStyle(){return Object.assign({},this.enhancementTitleTextStyle,{marginLeft:px(Math.max(3,Math.round(parseInt(this.enhancementTitleTextStyle.fontSize)*0.16)))})},
+        enhancementArrowAnchorStyle(){
+            const d=this.enhancementDimension,w=Math.max(0,d.width-20),h=Math.max(0,d.height-34)
+            const edge=Math.min(36,this.isPortraitV?h*0.9:w*0.9)
+            const cx=this.isPortraitV?w*(0.3+0.7*0.5-0.7*0.1):w/2
+            const cy=this.isPortraitV?h/2:h*(0.3+0.7*0.5)
+            return {left:px(cx-edge/2),top:px(cy-edge/2),width:px(edge),height:px(edge)}
+        },
+        enhancementChevronStyle(){return {transform:'rotate('+((this.isPortraitV?90:0)-(this.enhancementExpanded?180:0))+'deg)',transformOrigin:'50% 50%'}},
+        enhancementFeatures(){return [{id:'silent',title:'无声模式'},{id:'sleep',title:'系统休眠'}]},
+        enhancementFeatureCount(){return this.enhancementFeatures.length},
+        enhancementEntryStyle(){
+            const d=this.enhancementDimension
+            return {width:px(d.width),height:px(d.height),marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px',padding:'10px',opacity:this.shown>1?1:0.88,transform:this.shown>1?'translateY(0px)':'translateY(5px)'}
+        },
+        enhancementCardsStyle(){
+            const d=this.enhancementDimension, open=this.enhancementExpanded
+            return {width:px(this.isPortraitV?d.width:(open?d.width*this.enhancementFeatureCount+8*(this.enhancementFeatureCount-1):0)),height:px(this.isPortraitV?(open?d.height*this.enhancementFeatureCount+8*(this.enhancementFeatureCount-1):0):d.height),overflow:'hidden',opacity:open?1:0,flexDirection:this.isPortraitV?'column':'row'}
+        },
+        enhancementWrapStyle(){
+            const d=this.enhancementDimension, open=this.enhancementExpanded
+            return {width:px(this.isPortraitV?d.width:(open?d.width*(this.enhancementFeatureCount+1)+8*this.enhancementFeatureCount:d.width)),height:px(this.isPortraitV?(open?d.height*(this.enhancementFeatureCount+1)+8*this.enhancementFeatureCount:d.height):d.height),flexDirection:this.isPortraitV?'column':'row',flexShrink:0,transitionProperty:'width,height',transitionDuration:'320ms',transitionTimingFunction:'ease-out',marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px'}
+        },
+        sleepDescription(){return typeof SLEEP_WARNING!=='undefined'?SLEEP_WARNING:'启用=禁用原厂休眠，阻止自动降暗、息屏、Wi-Fi / 蓝牙休眠、系统深睡及休眠后的自动关机策略。'},
+        sleepWarning(){return typeof SLEEP_WARNING_RED!=='undefined'?SLEEP_WARNING_RED:'持续运行可能增加耗电和发热，请关注电量与设备温度。'},
         temporarilyUnsupported(){return modelClass(this)==='D'},
         assistActionsStyle(){return {flexDirection:!this.isPortraitV&&this.sw>=650&&this.sh<=320?'row':'column',width:'100%'}},
         assistButtonStyle(){const row=!this.isPortraitV&&this.sw>=650&&this.sh<=320;return {width:row?px(Math.min(174,Math.floor((this.sw-80)/2))):'100%',height:px(this.sh<=300?46:56),marginLeft:row?'5px':'0px',marginRight:row?'5px':'0px'}},
@@ -57,16 +118,17 @@ export default {
         pxMotion(){return px(Math.max(52,Math.min(180,Math.round(this.sw*0.15))))},
         motionLaneStyle(){return {width:px(this.sw),height:px(Math.floor((this.sh-(this.sw>=650?84:this.sw>=440?114:148))/2))}},
         pageStyle(){return {width:px(this.sw),height:px(this.sh)}},
-        barStyle(){return {width:px(this.sw-20),marginLeft:'10px',height:'37px'}},
+        barStyle(){return {width:px(this.sw-20),marginLeft:'10px',height:px(this.headerHeight)}},
         railStyle(){
             const w=this.isPortraitV ? Math.min(500,this.sw-16) : this.sw-16
-            const h=this.isPortraitV ? this.sh-45 : Math.min(310, this.sh-45)
-            return {width:px(w),height:px(h),left:px((this.sw-w)/2),top:px(37+(this.sh-45-h)/2)}
+            const available=Math.max(0,this.sh-this.headerHeight-8)
+            const h=this.isPortraitV?available:Math.min(310,available)
+            return {width:px(w),height:px(h),left:px((this.sw-w)/2),top:px(this.headerHeight+(available-h)/2)}
         },
         stripStyle(){return {flexDirection:this.isPortraitV?'column':'row'}},
         tapSize(){return {height:px(this.isPortraitV || this.sh>=280 ? 40 : 33)}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
-        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
+        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='sleepInfo'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
             if(this.modal==='rebootChoice')return {height:px(Math.max(144,Math.min(860,this.sh-112)))}
@@ -75,6 +137,7 @@ export default {
             if(this.modal==='model')return {height:px(Math.min(this.sw<440?336:208,this.sh-74))}
             if(this.modal==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
             if(this.modal==='silentInfo')return {height:px(Math.min(190,Math.max(110,this.sh-152)))}
+            if(this.modal==='sleepInfo')return {height:px(Math.min(220,Math.max(125,this.sh-152)))}
             if(this.modal==='result')return {height:px(Math.min(96,Math.max(55,this.sh-158)))}
             if(this.modal==='confirm' && this.action==='extreme')return {height:px(Math.min(124,this.sh-116))}
             const space=this.sh- (this.modal==='layout'||this.modal==='wait'?85:125)
@@ -83,6 +146,11 @@ export default {
         }
     },
     methods:{
+        enhancementFeatureStyle(i){
+            const d=this.enhancementDimension,open=this.enhancementExpanded,visible=this.enhancementVisible>i
+            const axis=this.isPortraitV?'Y':'X'
+            return {width:px(d.width),height:px(d.height),marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px',padding:this.isPortraitV?'6px 8px':'10px 8px',opacity:visible?1:0,transform:'translate'+axis+'('+(visible?0:-22)+'px)'}
+        },
         noop(){},
         event(name,data){if(this._journal)this._journal.event(name,data)},
         tapVersion(){
@@ -113,18 +181,20 @@ mkdir -p ${this.dir}/assist || exit 1
 [ ! -L ${this.dir}/assist ] && chmod 700 ${this.dir}/assist || exit 1
 src=
 for p in ${candidates}; do
-    if [ -f "$p/assist-device" ] && [ -f "$p/assist-ca.pem" ]; then src=$p; break; fi
+    if [ -f "$p/assist-device" ] && [ -f "$p/assist-ca.pem" ] && [ -f "$p/assets/awake-helper" ]; then src=$p; break; fi
 done
 [ -n "$src" ] || exit 1
 if [ -f ${this.dir}/assist/psassist ]; then
     state=$(${this.dir}/assist/psassist status ${this.dir}/assist 2>/dev/null | head -1)
     case "$state" in PSA1|CONNECTING) echo READY; exit 0;; ENDED) ;; *) exit 1;; esac
 fi
-for item in psassist ca.pem lock; do [ ! -L ${this.dir}/assist/$item ] && [ ! -d ${this.dir}/assist/$item ] || exit 1; done
+for item in psassist ca.pem awake-helper lock; do [ ! -L ${this.dir}/assist/$item ] && [ ! -d ${this.dir}/assist/$item ] || exit 1; done
 exec 8>${this.dir}/assist/lock || exit 1
 flock -n 8 || exit 1
 cp "$src/assist-device" ${this.dir}/assist/psassist.new && chmod 700 ${this.dir}/assist/psassist.new && mv -f ${this.dir}/assist/psassist.new ${this.dir}/assist/psassist || exit 1
 cp "$src/assist-ca.pem" ${this.dir}/assist/ca.pem.new && chmod 600 ${this.dir}/assist/ca.pem.new && mv -f ${this.dir}/assist/ca.pem.new ${this.dir}/assist/ca.pem || exit 1
+cp "$src/assets/awake-helper" ${this.dir}/assist/awake-helper.next && chmod 700 ${this.dir}/assist/awake-helper.next && mv -f ${this.dir}/assist/awake-helper.next ${this.dir}/assist/awake-helper || exit 1
+mkdir -p ${this.dir}/power && [ ! -L ${this.dir}/power ] && chmod 700 ${this.dir}/power || exit 1
 echo READY`
             const ok=await sh(command)==='READY'
             if(!ok)this.assistStatus='连接暂不可用'
@@ -267,6 +337,11 @@ echo READY`
             this.dismiss()
             return this.doUploadLog()
         },
+        adaptationUnsupported(title,body){this.show('unsupported',title,(body||'当前设备的控制接口尚未确认。')+'请您上传运行日志，对于功能适配有所帮助。')},
+        uploadFromUnsupported(){
+            if(this.modal!=='unsupported'||this.busy||!this.ready||this.dead||!this.visible||this.pendingFps)return
+            this.dismiss();return this.doUploadLog()
+        },
         info(title,body){this.show('info',title,body)},
         available(){return !this._resetRunning && this.ready && this.visible && !this.dead && !this.busy && !this.pendingFps && !this.modal},
         async run(name,fn){
@@ -351,6 +426,62 @@ echo READY`
             this.busy='layout';const before=this.layoutMode; this.applyLayout(mode);this.dismiss()
             try {const ok=await save(this.dir,'layout_mode',mode);this.event('setting.change',{setting:'layout_mode',before,after:mode,ok});if(!ok)this.info('布局仅本次有效','无法写入应用数据目录。')} finally {this.busy=''}
         },
+        enhancementTimerClear(){if(this._jobs){for(const key of ['enhancementAnimation','enhancementCard0','enhancementCard1']){clearTimeout(this._jobs[key]);this._jobs[key]=null}}},
+        clearEnhancementAnimation(){this.enhancementTimerClear();this.enhancementVisible=this.enhancementExpanded?this.enhancementFeatureCount:0;this.enhancementAnimation='idle'},
+        toggleEnhancements(){
+            if(!this.available())return
+            const next=!this.enhancementExpanded
+            this.enhancementTimerClear();this.enhancementExpanded=next;this.enhancementAnimation=next?'opening':'closing'
+            if(next){
+                this.enhancementVisible=0
+                this.later('enhancementCard0',()=>{if(this.visible&&!this.dead)this.enhancementVisible=1},24)
+                this.later('enhancementCard1',()=>{if(this.visible&&!this.dead)this.enhancementVisible=this.enhancementFeatureCount},100)
+            }else{
+                this.enhancementVisible=Math.min(this.enhancementVisible,1)
+                this.later('enhancementCard0',()=>{if(this.visible&&!this.dead)this.enhancementVisible=0},80)
+            }
+            this.later('enhancementAnimation',()=>{if(!this.dead&&this.visible)this.enhancementAnimation='idle'},420)
+        },
+        showSleepInfo(){
+            if(!this.available())return
+            this.sleepInfoLeft=3;this._sleepInfoDue=Date.now()+3000
+            this.show('sleepInfo','系统休眠')
+            const tick=()=>{
+                if(this.modal!=='sleepInfo')return
+                this.sleepInfoLeft=Math.max(0,Math.ceil((this._sleepInfoDue-Date.now())/1000))
+                if(this.sleepInfoLeft)this.later('sleepInfoTimer',tick,100)
+            }
+            this.later('sleepInfoTimer',tick,100)
+        },
+        async closeSleepInfo(){
+            if(this.modal!=='sleepInfo'||this.busy||this.dead||!this.visible)return
+            const left=Math.max(0,Math.ceil(((this._sleepInfoDue||0)-Date.now())/1000))
+            this.sleepInfoLeft=left
+            if(left>0)return
+            if(!await save(this.dir,'sleep_seen','1')){this.info('阅读记录未保存','请检查应用数据目录后重试。');return}
+            this.sleepSeen=true;this.dismiss()
+        },
+        async toggleSleep(){
+            if(this.resetBlocked){this.info('请先完成全部还原','上次还原尚未完成，请从全部还原重试。');return}
+            if(!this.available()||!this.enhancementExpanded)return
+            if(!this.sleepEnabled&&!this.sleepSeen){this.showSleepInfo();return}
+            await this.run('sleep',async()=>{
+                if(this.sleepAvailable===false&&typeof this.readSleep==='function')await this.readSleep()
+                if(this.sleepAvailable===false){this.adaptationUnsupported('系统休眠暂不支持','当前固件的休眠链路尚未确认，已保留原系统策略。');return}
+                const next=!this.sleepEnabled
+                if(typeof this.updateSleep!=='function'){this.adaptationUnsupported('系统休眠暂不可用','主系统接口尚未就绪。');return}
+                const ok=await this.updateSleep(next)
+                if(!ok){if(typeof this.readSleep==='function')await this.readSleep();if(this.modal!=='unsupported')this.info('系统休眠未确认','系统没有确认新的休眠策略，请刷新状态后重试。');return}
+                this.sleepEnabled=next;this.sleepState=next?'已启用':'已关闭';this.sleepAvailable=true
+                this.event('setting.change',{setting:'sleep_mode',before:!next,after:next,ok:true})
+            })
+        },
+        async readEnhancementSleep(){
+            if(typeof this.readSleep==='function'){
+                try{await this.readSleep()}catch(_){this.sleepAvailable=false;this.sleepState='读取失败'}
+            }
+            this.sleepSeen=(await load(this.dir,'sleep_seen'))==='1'
+        },
         async monitor(){
             if(this.polling||!this.visible||this.dead) return
             this.polling=true
@@ -377,6 +508,7 @@ echo READY`
             this.savedFps=LEVELS.includes(record)?record:0
             const kb=await logKB();this.logSizeText=kb===null?'–':sizeText(kb)
             await this.readSilent()
+            await this.readEnhancementSleep()
             await this.readStartup()
             const native=nativeClass(modelClass(this))?probeNativeFps():null
             const actual=native && LEVELS.includes(native.fps)?native.fps:0
@@ -414,11 +546,11 @@ echo READY`
             if(!this.available())return
             if(!this.silentSeen){this.showSilentInfo();return}
             await this.run('silent',async()=>{
-                if(!this.silentAvailable){await this.readSilent();if(!this.silentAvailable){this.info('无声状态未确认','请先刷新状态，不能在状态读取失败时猜测开关方向。');return}}
+                if(!this.silentAvailable){await this.readSilent();if(!this.silentAvailable){this.adaptationUnsupported(this.silentState==='暂不支持'?'无声模式暂不支持':'无声状态未确认','设备声卡或控制接口尚未确认，请勿猜测开关状态。');return}}
                 const next=!this.silent
                 if(!await speakerPrepare(this.dir)){this.info('无声模式不可用','无法准备控制资源。');return}
                 const result=await speakerRun(this.dir,next?'disable':'restore')
-                if(!result.ok||result.route!==(next?'blocked':'ready')){await this.readSilent();this.info('无声模式未确认',result.error==='unsupported'?SILENT_UNSUPPORTED:'未取得预期扬声器状态，请刷新后重试。');return}
+                if(!result.ok||result.route!==(next?'blocked':'ready')){await this.readSilent();this.adaptationUnsupported('无声模式未确认',result.error==='unsupported'?SILENT_UNSUPPORTED:'未取得预期扬声器状态，请刷新后重试。');return}
                 const saved=await save(this.dir,'silent_mode',next?'1':'0')
                 if(!saved){await this.readSilent();this.info('无声模式未保存','本次扬声器状态已改变，但开机设置未写入。请刷新后重试。');return}
                 this.silent=next;this.silentState=next?'已启用':'已关闭'
@@ -433,7 +565,7 @@ echo READY`
         toggleExtreme(){
             if(this.resetBlocked){this.info('请先完成全部还原','上次还原尚未完成，请从全部还原重试。');return}
             if(!this.available())return
-            if(modelClass(this)==='D'){this.info('暂不支持类',D_CLASS_DESCRIPTION);return}
+            if(modelClass(this)==='D'){this.adaptationUnsupported('暂不支持类',D_CLASS_DESCRIPTION);return}
             if(modelClass(this)!=='C'){this.info('极致模式不可用','该功能仅在C类设备上生效，在AB类设备上使用并无增益。');return}
             if(this.extreme)return this.run('extreme',()=>this.updateExtreme(false))
             this.askConfirm('extreme')

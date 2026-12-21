@@ -273,6 +273,7 @@ export async function collectInfo(read,active=()=>true,deadline=Date.now()+20000
     const runtime=options.runtime?await collectRuntimeInfo(read,options.dir||'',active,Math.min(2500,Math.max(0,until-Date.now()))):null
     const info=await overview(cmd=>active()?read(cmd):'',until)
     if(runtime)info.runtime=runtime
+    if(options.audioAdaptation===true)info.audio=await collectAudioInfo(read,options.dir||'',active,Math.min(2000,Math.max(0,until-Date.now())),{uiSnapshot:options.uiSnapshot})
     const diag=info.diagnostics
     diag.profile='detailed-v2';diag.timeouts=[];diag.failed=[]
     let section='hardware'
@@ -935,5 +936,220 @@ export async function collectRuntimeInfo(read,dir='',active=()=>true,budget=2500
             receipt.boot_verified=false
         }
     }
+    return out
+}
+
+// Audio diagnostics 1.1.3: fixed read-only sources, bounded shell and allowlist parser.
+const AUDIO_LIMITS={budget_ms:2000,command_seconds:1,raw_bytes:49152,json_bytes:20000,cards:8,controls:64,controls_per_card:16,candidates:16,amps:8}
+const AUDIO_GROUPS=['identity','cards','pcm','controls','app','owners','amplifiers','headphone','helper']
+function audioText(value,max=120){
+    const text=String(value||'').trim()
+    if(!text || text.length>max || !/^[A-Za-z0-9 _.,:+/()@\[\]#=*-]+$/.test(text) || /(?:token|password|secret|authorization|bearer|ssid|serial|imei|account|PRIVATE|bluetooth|bluez|a2dp|hfp)|(?:^|[ _-])BT(?:$|[ _-])|[\w.+-]+@[\w.-]+|(?:[\da-f]{2}[:-]){5}[\da-f]{2}|\b[a-f\d]{24,}\b|\b\d{10,}\b/i.test(text))return null
+    return text
+}
+function audioCodecLabel(value,max=120){
+    const text=audioText(value,max)
+    return text&&/(?:rockchip|rk[0-9]{3,4}|aw(?:883|882|873)[a-z0-9]*|rk81[0-9]|rt[0-9]{3,4}|es[0-9]{3,4}|tas[0-9a-z]+|tfa98[0-9a-z]*|codec|hifi|hdmi|spdif|i2s|pdm|dmic|analog|playback|speaker)/i.test(text)?text:null
+}
+export function audioDiagnosticsCommand(dir=''){
+    const app=runtimeDir(dir)?[
+        'D='+dir,
+        'echo @APP',
+        'for f in silent_mode sleep_mode; do if [ -f "$D/$f" ] && [ ! -L "$D/$f" ] && [ -r "$D/$f" ]; then v=$(head -c 8 "$D/$f"); case "$v" in 0|1) echo "$f=$v";; esac; fi; done',
+        '[ ! -L /run/pen-speaker-control ] && [ -d /run/pen-speaker-control ] && {',
+        'if [ -f /run/pen-speaker-control/enabled ] && [ ! -L /run/pen-speaker-control/enabled ]; then echo intent=1; elif [ ! -e /run/pen-speaker-control/enabled ] && [ ! -L /run/pen-speaker-control/enabled ]; then echo intent=0; fi',
+        'echo @OWNERS',
+        'for kind in holder watcher; do',
+        ' f=/run/pen-speaker-control/$kind.pid; [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || continue',
+        ' read -r p birth extra < "$f"; case "$p:$birth" in *[!0-9:]*|:*|*:) continue;; esac',
+        ' [ -z "$extra" ] && [ "$p" -gt 1 ] && [ "$p" -le 4194304 ] && [ "${#birth}" -le 16 ] || continue',
+        ' matched=0; tick=; if [ -r /proc/$p/stat ]; then line=$(head -c 1024 /proc/$p/stat); rest=${line##*) }; set -- $rest; tick=${20}; fi',
+        ' if [ "$tick" = "$birth" ] && [ -r /proc/$p/cmdline ]; then',
+        '  args=$(head -c 1024 /proc/$p/cmdline | tr "\\000" "\\n")',
+        '  case "$kind" in holder) expected=$(printf "%s\\n%s\\nhold" /lib/ld-linux-aarch64.so.1 "$D/assets/speaker-route");; watcher) expected=$(printf "%s\\n%s\\n__watch" /bin/sh "$D/assets/speaker-control.sh");; esac',
+        '  [ "$args" != "$expected" ] || matched=1',
+        ' fi',
+        ' echo "$kind=$p,$birth,$matched"',
+        'done; }',
+        'echo @SNAPSHOT; if [ -f /run/pen-speaker-control/previous ] && [ ! -L /run/pen-speaker-control/previous ]; then echo present=1; fi',
+        'echo @APP_END'
+    ]:[]
+    const script=[
+        'export LC_ALL=C; echo AUDIO113=1',
+        'echo @COMPAT; if [ -r /proc/device-tree/compatible ]; then head -c 2049 /proc/device-tree/compatible | tr "\\000" "\\n"; echo; echo @COMPAT_END; fi',
+        'echo @MODEL; head -c 160 /proc/device-tree/model 2>/dev/null | tr "\\000" "\\n"; echo',
+        'echo @BOARD; get_pcba_version 2>/dev/null | head -c 80; echo',
+        'echo @KERNEL; uname -r 2>/dev/null | head -c 96; echo; echo @IDENTITY_END',
+        'echo @CARDS; if [ -r /proc/asound/cards ]; then head -c 3072 /proc/asound/cards; echo; echo @CARDS_END; fi',
+        'echo @PCM; if [ -r /proc/asound/pcm ]; then head -c 2048 /proc/asound/pcm; echo; echo @PCM_END; fi',
+        'if command -v amixer >/dev/null 2>&1; then echo AMIXER=1; else echo AMIXER=0; fi',
+        'total=0',
+        'for c in 0 1 2 3 4 5 6 7; do',
+        ' [ -d /proc/asound/card$c ] || [ -e /dev/snd/controlC$c ] || continue',
+        ' echo @CARD=$c; echo ID=$(head -c 80 /proc/asound/card$c/id 2>/dev/null)',
+        ' r=0; w=0; [ ! -r /dev/snd/controlC$c ] || r=1; [ ! -w /dev/snd/controlC$c ] || w=1; echo ACCESS=$r,$w',
+        ' count=$((48-total)); [ "$count" -le 16 ] || count=16; echo @ENUM=$c',
+        ' if [ "$count" -gt 0 ]; then amixer -c "$c" controls 2>/dev/null | head -n "$count" | head -c 3072; total=$((total+count)); fi; echo; echo @ENUM_END=$c',
+        ' for name in aw_dev_0_switch "Playback Path"; do',
+        '  echo "@CGET=$c,$name"; amixer -c "$c" cget "name=$name" 2>/dev/null | head -c 1024; echo; echo @CGET_END',
+        ' done',
+        'done',
+        ...app,
+        'echo @AMPS; n=0; scanned=0',
+        // Only known amplifier DT compatibles; never arbitrary sysfs attributes or device names.
+        'for f in /sys/bus/i2c/devices/*/of_node/compatible; do',
+        ' scanned=$((scanned+1)); [ "$scanned" -le 32 ] || break; [ -r "$f" ] || continue; v=$(head -c 160 "$f" | tr "\\000" "\\n")',
+        ' case "$v" in awinic,aw883*|awinic,aw882*|awinic,aw873*|ti,tas25*|ti,tas27*|nxp,tfa98*) ;; *) continue;; esac',
+        ' n=$((n+1)); [ "$n" -le 8 ] || break; echo AMP=$n; printf "%s\\n" "$v"',
+        ' driver=$(readlink "${f%/of_node/compatible}/driver" 2>/dev/null); echo "DRIVER=${driver##*/}"',
+        'done; echo @AMPS_END',
+        'echo @HP; for f in /sys/class/switch/h2w/state /sys/class/extcon/extcon0/state; do',
+        ' [ -r "$f" ] || continue; head -c 128 "$f" 2>/dev/null; echo; done; echo @HP_END',
+        'echo AUDIO113_END=1'
+    ].join('\n')
+    return 'if command -v timeout >/dev/null 2>&1; then timeout -s KILL 1 /bin/sh -c '+"'"+script.replace(/'/g,"'\\''")+"'"+'; else echo AUDIO113_NO_TIMEOUT=1; fi 2>/dev/null | head -c 49153'
+}
+function audioEmpty(){return {schema_version:1,read_only:true,complete:false,limits:{...AUDIO_LIMITS},coverage:{},missing:[],candidates:[],rejection_reasons:[],identity:{compatible:[],compatible_complete:false,model:null,board:null,kernel:null},cards:[],pcm:[],controls:[],app:{silent_mode:null,sleep_mode:null,runtime_intent:null,status:null,error:null},owners:[],amplifiers:[],headphone:{connected:null},snapshot:{present:null,conflict:null},helper:{available:null,version:null}}}
+function audioReject(out,reason){if(!out.rejection_reasons.includes(reason))out.rejection_reasons.push(reason)}
+function audioParse(raw,out){
+    let section='',card=null,enumerated={},details={},current=null,compatBytes=0,compatInvalid=false,amp=null
+    const ended=new Set()
+    for(const line0 of raw.split('\n')){
+        const line=line0.replace(/\r$/,'').trim()
+        if(line.startsWith('@')){
+            let m
+            if((m=/^@CARD=([0-7])$/.exec(line))){card={index:Number(m[1]),id:null,readable:null,writable:null,enumeration:'missing'};if(out.cards.length<8&&!out.cards.some(c=>c.index===card.index))out.cards.push(card);section='card';continue}
+            if((m=/^@ENUM=([0-7])$/.exec(line))){section='enum';enumerated[m[1]]=[];current=Number(m[1]);continue}
+            if((m=/^@ENUM_END=([0-7])$/.exec(line))){ended.add('enum'+m[1]);section='';continue}
+            if((m=/^@CGET=([0-7]),(aw_dev_0_switch|Playback Path)$/.exec(line))){section='cget';current={card:Number(m[1]),name:m[2],numid:null,type:null,count:null,access:null,locked:null,owner_pid:null,items:null,item_names:[],values:null,read_complete:false};details[m[1]+':'+m[2]]=current;continue}
+            if(line==='@CGET_END'){if(section==='cget')current.read_complete=!!(current.type&&current.values!==null);section='';continue}
+            if(/^@(COMPAT|MODEL|BOARD|KERNEL|CARDS|PCM|APP|OWNERS|AMPS|HP|SNAPSHOT)$/.test(line)){section=line.slice(1).toLowerCase();continue}
+            if(/^@(COMPAT|IDENTITY|CARDS|PCM|APP|AMPS|HP)_END$/.test(line)){ended.add(line.slice(1,-4).toLowerCase());section='';continue}
+            section='';continue
+        }
+        if(line==='AUDIO113_END=1'){out.complete=true;continue}
+        if(/^AMIXER=[01]$/.test(line)){out.amixer_available=line==='AMIXER=1';continue}
+        if(section==='compat'&&line){compatBytes+=line.length+1;if(/^[A-Za-z0-9][A-Za-z0-9,_.+-]{1,119}$/.test(line)&&audioText(line)&&compatBytes<=2048&&out.identity.compatible.length<128)out.identity.compatible.push(line);else compatInvalid=true}
+        if(['model','board','kernel'].includes(section)&&line&&!out.identity[section])out.identity[section]=audioText(line,section==='model'?160:96)
+        let m
+        if(section==='card'&&card){
+            if(line.startsWith('ID='))card.id=audioText(line.slice(3),80)
+            if((m=/^ACCESS=([01]),([01])$/.exec(line))){card.readable=m[1]==='1';card.writable=m[2]==='1'}
+        }
+        if(section==='cards'&&(m=/^([0-7])\s+\[([^\]]+)\]\s*:\s*(.+)$/.exec(line))){const name=audioCodecLabel(m[3],160);if(name){if(!out.card_names)out.card_names=[];if(out.card_names.length<8)out.card_names.push({index:Number(m[1]),id:audioText(m[2],80),name})}}
+        if(section==='pcm'&&(m=/^(0[0-7])-([0-9]{2}):\s*(.+?)\s*:\s*playback (\d{1,2})(?:\s*:\s*capture \d{1,2})?$/.exec(line))&&out.pcm.length<16){const name=audioCodecLabel(m[3],120);if(name)out.pcm.push({card:Number(m[1]),device:Number(m[2]),name,playback_substreams:Number(m[4])})}
+        if(section==='enum'&&(m=/^numid=(\d{1,6}),iface=(MIXER|PCM|CARD),name='([^']{1,96})'(?:,index=(\d{1,3}))?$/.exec(line))){const name=audioText(m[3],96);if(name&&enumerated[current].length<17)enumerated[current].push({card:current,numid:Number(m[1]),iface:m[2],name,index:Number(m[4]||0)})}
+        if(section==='cget'){
+            if((m=/^numid=(\d{1,6}),iface=MIXER,name='([^']+)'$/.exec(line))&&m[2]===current.name)current.numid=Number(m[1])
+            if((m=/^; type=(BOOLEAN|INTEGER|INTEGER64|ENUMERATED|BYTES|IEC958),access=([A-Za-z-]{1,16}),values=(\d{1,3})(?:,items=(\d{1,3}))?$/.exec(line))){current.type=m[1];current.access=m[2];current.count=Number(m[3]);current.items=m[4]?Number(m[4]):null;current.locked=m[2].includes('l')||m[2].includes('L')}
+            if((m=/^; Item #(\d{1,3}) '([^']{1,48})'$/.exec(line))&&current.item_names.length<11){const name=audioText(m[2],48);if(name)current.item_names.push({index:Number(m[1]),name})}
+            if((m=/^: values=((?:-?\d{1,9}|on|off)(?:,(?:-?\d{1,9}|on|off)){0,7})$/.exec(line)))current.values=m[1].split(',').filter(Boolean)
+            // Do not expose another application's ALSA owner PID.
+        }
+        if(section==='app'&&(m=/^(silent_mode|sleep_mode|intent)=([01])$/.exec(line)))out.app[m[1]==='intent'?'runtime_intent':m[1]]=m[2]==='1'
+        if(section==='snapshot'&&line==='present=1')out.snapshot.present=true
+        if(section==='owners'&&(m=/^(holder|watcher)=(\d{1,7}),(\d{1,16}),([01])$/.exec(line))&&Number(m[2])>1&&Number(m[2])<=4194304&&Number.isSafeInteger(Number(m[3]))&&out.owners.length<2)out.owners.push({kind:m[1],pid:Number(m[2]),start_ticks:Number(m[3]),matches_process:m[4]==='1',boot_verified:false})
+        if(section==='amps'){
+            if(/^AMP=[1-8]$/.test(line)&&out.amplifiers.length<8){amp={compatible:[],driver:null};out.amplifiers.push(amp)}
+            else if(amp&&/^(?:awinic,aw(?:883|882|873)|ti,tas(?:25|27)|nxp,tfa98)[\w.+-]*$/.test(line)&&audioText(line,160)){if(amp.compatible.length<8)amp.compatible.push(line)}
+            else if(amp&&line.startsWith('DRIVER='))amp.driver=audioText(line.slice(7),64)
+        }
+        if(section==='hp'){
+            if(/^[012]$/.test(line))out.headphone.connected=line!=='0'
+            if((m=/^HEADPHONE=([01])$/.exec(line)))out.headphone.connected=m[1]==='1'
+        }
+    }
+    if(compatBytes>2048||compatInvalid||!ended.has('compat'))out.identity.compatible_complete=false
+    else out.identity.compatible_complete=out.identity.compatible.length>0
+    for(const c of out.cards){
+        const controls=enumerated[c.index]||[];c.enumeration=!ended.has('enum'+c.index)?'missing':out.amixer_available===false?'unavailable':controls.length>16?'truncated':controls.length?'read':'empty_or_denied'
+        for(const control of controls.slice(0,16)){if(out.controls.length>=64)break;out.controls.push({...control,type:null,access:null,locked:null,values:null,...(details[c.index+':'+control.name]||{})})}
+    }
+    for(const d of Object.values(details)){
+        if(!out.controls.some(c=>c.card===d.card&&c.name===d.name)&&d.type&&out.controls.length<64)out.controls.push(d)
+        if(d.numid!==null||d.type){out.candidates.push({...d,discovery_only:true,trusted_supported:false,rejection_reasons:[]})}
+    }
+    out.controls=out.controls.filter((control,index,list)=>list.slice(0,index).filter(x=>x.card===control.card).length<16)
+    if(!out.candidates.length)audioReject(out,'control_missing_or_unreadable')
+    if(out.cards.some(c=>c.readable===false))audioReject(out,'access_denied')
+    const first=out.identity.compatible[0],trustedAW=['rockchip,rk3562-y02-v10','rockchip,rk3562-y02-1-v10','rockchip,rk3566-almond-v2'].includes(first)
+    out.identity.board_policy=trustedAW?'known_aw':first==='rockchip,rk3562-orange-v10'?'known_rk817':'unrecognized'
+    if(out.identity.board_policy==='unrecognized'){audioReject(out,'unknown_board');audioReject(out,'not_selected_by_trusted_profile')}
+    const amps=out.candidates.filter(c=>c.name==='aw_dev_0_switch')
+    for(const c of out.candidates){
+        const cardInfo=out.cards.find(x=>x.index===c.card)
+        if(!out.identity.compatible_complete)c.rejection_reasons.push('identity_incomplete')
+        if(out.identity.board_policy==='unrecognized')c.rejection_reasons.push('board_not_allowlisted')
+        if(!c.read_complete||c.numid===null)c.rejection_reasons.push('control_read_incomplete')
+        if(!cardInfo||!cardInfo.id)c.rejection_reasons.push('card_id_unavailable')
+        if(!c.access||!c.access.includes('r')||!c.access.includes('w'))c.rejection_reasons.push('control_access_unverified')
+        if(c.name==='aw_dev_0_switch'){
+            if(!trustedAW)c.rejection_reasons.push('aw_board_not_allowlisted')
+            if(cardInfo&&cardInfo.id!=='rockchipaw883xx')c.rejection_reasons.push('aw_card_id_mismatch')
+            if(c.type!=='ENUMERATED'||c.count!==1||c.items!==2||c.item_names.length!==2||c.item_names[0].index!==0||c.item_names[0].name!=='Disable'||c.item_names[1].index!==1||c.item_names[1].name!=='Enable')c.rejection_reasons.push('aw_control_shape_mismatch')
+            if(amps.length>1){c.rejection_reasons.push('multiple_amp_candidates');c.rejection_reasons.push('ambiguous')}
+        }else{
+            if(trustedAW)c.rejection_reasons.push('shared_route_forbidden_on_aw_board')
+            c.rejection_reasons.push('native_route_validation_required')
+        }
+        if(c.locked===true)c.rejection_reasons.push('locked_owner_unverified')
+        if(out.snapshot.present===true)c.rejection_reasons.push('snapshot_conflict_unverified')
+        // Discovery cannot assert support: only the app's verified read-only native probe can do so.
+        if(!c.rejection_reasons.length)c.rejection_reasons.push('native_validation_unavailable')
+        c.evidence_matches_known_shape=c.rejection_reasons.length===1&&c.rejection_reasons[0]==='native_validation_unavailable'
+        c.rejection_reasons.forEach(r=>audioReject(out,r))
+    }
+    for(const group of AUDIO_GROUPS)out.coverage[group]='missing'
+    out.coverage.identity=out.identity.compatible_complete&&out.identity.kernel?'read':'partial'
+    out.coverage.cards=ended.has('cards')?'read':'missing'
+    out.coverage.pcm=ended.has('pcm')?'read':'missing'
+    out.coverage.controls=out.cards.some(c=>c.enumeration==='read')?'partial':out.amixer_available===false?'unavailable':'missing'
+    out.coverage.app=ended.has('app')&&(out.app.silent_mode!==null||out.app.sleep_mode!==null)?'partial':'missing'
+    out.coverage.owners=ended.has('app')?'partial':'missing'
+    out.coverage.amplifiers=ended.has('amps')?(out.amplifiers.length?'read':'empty_or_denied'):'missing'
+    out.coverage.headphone=out.headphone.connected===null?'missing':'read'
+    if(!out.complete)audioReject(out,'collection_partial')
+}
+function audioUiSnapshot(out,snapshot){
+    // UI cache is explicitly separate from native observations and never establishes support.
+    if(!snapshot||snapshot.source!=='ui_snapshot')return
+    const value={source:'ui_snapshot',status:null,error:null}
+    if(['ready','blocked','interrupted','unsupported','error'].includes(snapshot.status))value.status=snapshot.status
+    const reasons=['unknown_board','not_selected_by_trusted_profile','control_missing','ambiguous','access_denied','locked','snapshot_conflict','unsupported','busy','route','command','permission','stopped','timeout']
+    if(reasons.includes(snapshot.error))value.error=snapshot.error
+    out.ui_snapshot=value
+}
+function audioFinish(out){
+    for(const group of AUDIO_GROUPS){if(!out.coverage[group])out.coverage[group]='missing';if(out.coverage[group]!=='read'&&!out.missing.includes(group))out.missing.push(group)}
+    const list=['controls','card_names','pcm','amplifiers','candidates']
+    for(const key of list){
+        while(utf8(JSON.stringify(out)).length>AUDIO_LIMITS.json_bytes&&out[key]&&out[key].length){
+            out[key].pop();audioReject(out,'json_byte_limit');out.coverage[key==='card_names'?'cards':key]='truncated'
+            if(!out.missing.includes(key))out.missing.push(key)
+        }
+    }
+    return out
+}
+export function parseAudioDiagnostics(raw,uiSnapshot){
+    const out=audioEmpty()
+    if(typeof raw==='string'&&raw.split('\n').includes('AUDIO113=1')){
+        audioParse(raw.slice(0,AUDIO_LIMITS.raw_bytes),out)
+        if(raw.length>AUDIO_LIMITS.raw_bytes)audioReject(out,'raw_byte_limit')
+    }else audioReject(out,typeof raw==='string'&&raw.includes('AUDIO113_NO_TIMEOUT=1')?'timeout_tool_unavailable':'collector_unavailable')
+    audioUiSnapshot(out,uiSnapshot)
+    return audioFinish(out)
+}
+export async function collectAudioInfo(read,dir='',active=()=>true,budget=2000,options={}){
+    let out=audioEmpty()
+    const started=Date.now(),remaining=Math.min(AUDIO_LIMITS.budget_ms,Math.max(0,budget))
+    try{
+        if(!active()){audioReject(out,'cancelled');return out}
+        // Whole-second POSIX timeout needs at least 1s, leaving 100ms for parsing and cancellation.
+        if(remaining<1100){audioReject(out,'budget_unavailable');return out}
+        const raw=await bounded(read(audioDiagnosticsCommand(dir)),remaining)
+        if(!active()){audioReject(out,'cancelled');return out}
+        out=parseAudioDiagnostics(raw,options.uiSnapshot)
+    }catch(e){audioReject(out,e&&e.message==='timeout'?'timeout':'collector_unavailable')}
+    finally{out.duration_ms=Math.max(0,Date.now()-started);audioFinish(out)}
     return out
 }

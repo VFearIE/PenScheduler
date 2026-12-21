@@ -18,7 +18,7 @@
 
 static const struct sockaddr_un address = { .sun_family = AF_UNIX, .sun_path = SOCKET };
 
-enum board { BOARD_OTHER, BOARD_ORANGE, BOARD_X7, BOARD_P5 };
+enum board { BOARD_OTHER, BOARD_ORANGE, BOARD_X7, BOARD_P5, BOARD_X7_LONG };
 enum backend { BACKEND_RK817 = 1, BACKEND_AW883XX };
 
 /* Do not persist a numid or card number: both may change across boots.  Bind
@@ -61,6 +61,7 @@ static enum board detect_board(void)
         return BOARD_OTHER;
     if (!strcmp(value, "rockchip,rk3562-orange-v10")) return BOARD_ORANGE;
     if (!strcmp(value, "rockchip,rk3562-y02-v10")) return BOARD_X7;
+    if (!strcmp(value, "rockchip,rk3562-y02-1-v10")) return BOARD_X7_LONG;
     if (!strcmp(value, "rockchip,rk3566-almond-v2")) return BOARD_P5;
     return BOARD_OTHER;
 }
@@ -129,7 +130,7 @@ static int open_route(struct snd_ctl_elem_id *route)
 {
     int selected = -1;
     enum board board = detect_board();
-    int amp = board == BOARD_X7 || board == BOARD_P5;
+    int amp = board == BOARD_X7 || board == BOARD_P5 || board == BOARD_X7_LONG;
     memset(&route_identity, 0, sizeof(route_identity));
     route_items = 0;
     for (unsigned int index = 0; index < 32; index++) {

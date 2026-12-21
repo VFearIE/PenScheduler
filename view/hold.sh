@@ -1,5 +1,5 @@
 #!/bin/sh
-# HOLD108 PenScheduler 1.1.2. Active only while the user has enabled hold.
+# HOLD108 PenScheduler 1.1.3. Active only while the user has enabled hold.
 D='__DIR__'
 cd "$D" || exit 1
 umask 077
@@ -97,6 +97,9 @@ journal(){
 }
 journal start
 silent_apply
+if [ "$(cat sleep_mode 2>/dev/null)" = 1 ] && [ -x "$D/assets/awake-helper" ]; then
+    "$D/assets/awake-helper" user-on "$D/power" >/dev/null 2>&1 || :
+fi
 # The foreground page has already applied its requested setting.
 if [ "${1:-}" = 'applied' ]; then
     pid=$(pidof miniapp 2>/dev/null)

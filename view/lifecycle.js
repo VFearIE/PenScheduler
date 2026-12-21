@@ -1,18 +1,26 @@
+        async readSleep(){return readSleepState(this)},
+        async updateSleep(next){return updateSleepState(this,next)},
         resume(){
             if(!this.ready||this.dead||!this.visible)return
             this.later('poll',async()=>{
-                if(this.modal!=='motion' && this.modal!=='scene' && !this.busy && !this.pendingFps && this.visible)await this.monitor()
+                if(this.modal!=='motion' && this.modal!=='scene' && !this.busy && !this.pendingFps && this.visible){
+                    await this.monitor()
+                    if(!this._sleepNextRead||Date.now()>=this._sleepNextRead){this._sleepNextRead=Date.now()+10000;await refreshSleepStatus(this)}
+                }
                 this.resume()
             },2000)
             if(!this.autoChecked) this.later('auto',()=>{
                 if(this.available()){this.autoChecked=true;this.announcement(true)}
             },1000)
         },
-        onShow(){if(!this.dead){this.visible=true;this.event('app.show',{fps:this.fps,target:this.savedFps,persistent:this.persistent});if(this.modal==='assist'){this.ensureAssist();if(this._assist)this._assist.open()}this.resume()}},
+        onShow(){if(!this.dead){this.visible=true;this._sleepNextRead=0;this.event('app.show',{fps:this.fps,target:this.savedFps,persistent:this.persistent});if(this.modal==='assist'){this.ensureAssist();if(this._assist)this._assist.open()}this.resume()}},
         onHide(){
             this.event('app.hide',{fps:this.fps,target:this.savedFps,pending:!!this.pendingFps})
             if(this._journal)this._journal.flush().catch(()=>{})
+            if(this._jobs)clearTimeout(this._jobs.sleepInfoTimer)
+            if(this.modal==='sleepInfo')this.dismiss()
             this._resetAuthorized=false;if(this.modal==='resetFailed')this.dismiss()
+            if(typeof this.clearEnhancementAnimation==='function')this.clearEnhancementAnimation()
             this.visible=false;this.session++;this.cancelPick();this.stopDrive()
             if(this._assist)this._assist.close()
             if(this._jobs){clearTimeout(this._jobs.poll);clearTimeout(this._jobs.auto)}
@@ -61,7 +69,7 @@
         else if(!MODES.some(m=>m.id===mode))this.chooseLayout()
         this.event('app.ready',{fps:this.fps,target:this.savedFps,persistent:this.persistent,hook:this.hasHook,model:modelClass(this)})
         this.resume()
-        console.warn('[PS110] READY '+this.sw+'x'+this.sh+' cores='+this.cores.length+' fps='+this.fps+' persist='+this.persistState+' battery='+this.battery.capacity+' layout='+this.layoutMode)
+        console.warn('[PS113] READY '+this.sw+'x'+this.sh+' cores='+this.cores.length+' fps='+this.fps+' persist='+this.persistState+' battery='+this.battery.capacity+' layout='+this.layoutMode)
     },
     beforeDestroy(){this.onUnload()},
     unmounted(){this.onUnload()}

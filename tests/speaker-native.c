@@ -332,10 +332,10 @@ static int select_route(struct snd_ctl_elem_id *route)
 
 int main(void)
 {
-    const char *const boards[] = { "rockchip,rk3562-y02-v10", "rockchip,rk3566-almond-v2" };
+    const char *const boards[] = { "rockchip,rk3562-y02-v10", "rockchip,rk3566-almond-v2", "rockchip,rk3562-y02-1-v10" };
     struct snd_ctl_elem_id route;
     unsigned int previous;
-    for (unsigned int b = 0; b < 2; b++) {
+    for (unsigned int b = 0; b < sizeof(boards) / sizeof(boards[0]); b++) {
         for (unsigned int position = 0; position < 3; position++) {
             unsigned int index = position == 2 ? 31 : position;
             reset(boards[b]);
@@ -482,6 +482,16 @@ int main(void)
     assert(run("hold") == 2 && !writes && !locks);
     reset("rockchip,rk3566"); amp(0);
     assert(run("hold") == 2);
+
+    /* Separate boards must never reuse another board's saved amplifier baseline. */
+    reset("rockchip,rk3562-y02-v10"); amp(0);
+    assert(select_route(&route) >= 0 && save_route(1) == 0);
+    compatible = "rockchip,rk3562-y02-1-v10";
+    assert(select_route(&route) >= 0 && route_identity.board == BOARD_X7_LONG);
+    assert(saved_route(&previous) == -1);
+    assert(run("restore") == 1 && !writes);
+    reset("rockchip,rk3562-y02-1-v10-unknown"); amp(0);
+    assert(run("hold") == 2 && !writes && !locks);
 
     /* Original Orange's card-0 fast path is intentionally preserved even
      * without later SPK detection and in the presence of another RK817. */

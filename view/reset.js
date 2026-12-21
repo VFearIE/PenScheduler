@@ -1,4 +1,4 @@
-const RESET_OWNED_FILES=['target_fps','extreme_mode','silent_mode','gpu_session','hold.status','smooth.state','resume.pending','resume.ok','cfg.json','gpu.baseline','boot.sh','boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh','smooth.sh.disabled','smooth.disabled']
+const RESET_OWNED_FILES=['target_fps','extreme_mode','silent_mode','sleep_mode','awake-boot.sh','gpu_session','hold.status','smooth.state','resume.pending','resume.ok','cfg.json','gpu.baseline','boot.sh','boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh','smooth.sh.disabled','smooth.disabled']
 async function resetStopHelpers(dir){
     for(const name of ['boot','smooth']){
         const text=await load(dir,name+'.sh')
@@ -59,11 +59,26 @@ if [ "$owned" != 0 ]; then
 fi
 echo RELEASED`).then(v=>v==='RELEASED'||v==='OLD_BOOT')
 }
+async function resetAwake(dir){
+    const selected=(await load(dir,'sleep_mode'))==='1'
+    const present=await sh('if [ -f '+dir+'/assets/awake-helper ]; then echo PRESENT; else echo ABSENT; fi')
+    if(present==='ABSENT'){
+        const residue=await sh('if [ -e '+dir+'/power/user.intent ] || [ -e '+dir+'/power/assist.lease ] || [ -e '+dir+'/power/service.status ]; then echo RESIDUE; else echo EMPTY; fi')
+        return !selected&&residue==='EMPTY'
+    }
+    if(present!=='PRESENT')return false
+    const result=await awakeRun(dir,'reset')
+    if(!result.ok||result.user||result.assist||result.protected)return false
+    const state=await awakeRun(dir,'status')
+    return state.ok&&!state.protected&&!state.user&&!state.assist&&state.reason!=='cleanup-pending'
+}
 async function resetHooks(dir){
+    const awakeScript=await load(dir,'awake-boot.sh')
+    if(awakeScript&&(!awakeScript.includes('# AWAKE113 PenScheduler persistent user selection;')||!awakeScript.includes(quote(dir))))return false
     for(const hook of HOOKS){
         const present=await sh('if [ -e '+quote(hook)+' ] || [ -L '+quote(hook)+' ]; then echo YES; else echo NO; fi')
         if(present==='NO')continue
-        if(present!=='YES'||!await editHook(hook,dir,false,true))return false
+        if(present!=='YES'||!await editHook(hook,dir,false,true)||!await editHook(hook,dir,false,true,'awake'))return false
     }
     return true
 }
@@ -132,14 +147,14 @@ for lock in hold.lock smooth.lock; do
 done
 rm -f ${files} || exit 1
 [ ! -L assets ] || exit 1
-for f in assets/speaker-control.sh assets/speaker-route; do
+for f in assets/speaker-control.sh assets/speaker-route assets/awake-helper; do
     [ ! -L "$f" ] && [ ! -d "$f" ] || exit 1
     rm -f "$f" || exit 1
 done
 # Keep session history/diagnostics; remove the executable only after verified termination.
 if [ -d assist ]; then
     [ ! -L assist ] || exit 1
-    for f in assist/psassist assist/ca.pem assist/pid assist/control assist/renew.ack assist/transport.new assist/transport.status; do
+    for f in assist/psassist assist/ca.pem assist/pid assist/control assist/renew.ack assist/transport.new assist/transport.status assist/awake-helper; do
         [ ! -L "$f" ] && [ ! -d "$f" ] || exit 1
         rm -f "$f" || exit 1
     done
@@ -157,6 +172,7 @@ async function completeReset(page){
     if(!await step('移除开机入口',()=>resetHooks(dir)))return {ok:false,step:page.resetStep,done}
     if(!await step('解除配置挂载',()=>clearCfgMount(dir)))return {ok:false,step:page.resetStep,done}
     if(!await step('结束开发者协助',()=>resetAssist(dir)))return {ok:false,step:page.resetStep,done}
+    if(!await step('解除系统保活',()=>resetAwake(dir)))return {ok:false,step:page.resetStep,done}
     if(!await step('恢复扬声器状态',()=>resetAudio(dir)))return {ok:false,step:page.resetStep,done}
     if(!await step('恢复系统帧率',async()=>{
         const cls=modelClass(page),hasTarget=await load(dir,'target_fps')
@@ -167,7 +183,7 @@ async function completeReset(page){
     }))return {ok:false,step:page.resetStep,done}
     if(!await step('清理本应用辅助资源',()=>resetCleanup(dir)))return {ok:false,step:page.resetStep,done}
     if(!await sh('cd '+dir+' && [ ! -L reset.pending ] && rm -f reset.pending && echo DONE').then(x=>x==='DONE'))return {ok:false,step:'移除停用标记',done}
-    page.resetBlocked=false;page.persistent=false;page.hasHook=false;page.extreme=false;page.silent=false;page.silentState='已关闭';page.fps=30;page.savedFps=0;page.appliedFps=30
+    page.resetBlocked=false;page.persistent=false;page.hasHook=false;page.extreme=false;page.sleepEnabled=false;page.sleepState='已关闭';page.silent=false;page.silentState='已关闭';page.fps=30;page.savedFps=0;page.appliedFps=30
     page.persistState='已关闭';page.persistNote='系统调整已解除，可安全停用或卸载APP'
     return {ok:true,done}
 }

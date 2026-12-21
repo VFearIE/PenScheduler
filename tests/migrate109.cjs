@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),cp=require('node:child_process'),assert=require('node:assert/strict');
 const read=p=>fs.readFileSync(p,'utf8'), old=process.argv[2]
-const code=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(n=>read('view/'+n+'.js')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('/*HOLD_SOURCE*/null',()=>JSON.stringify(read('view/hold.sh'))).replace('/*SMOOTH_SOURCE*/null',()=>JSON.stringify(read('view/smooth.sh')))
+const code=['core','journal','assist','startup','speaker','awake','reset','desktop','page','actions','network','lifecycle'].map(n=>read('view/'+n+'.js')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('/*HOLD_SOURCE*/null',()=>JSON.stringify(read('view/hold.sh'))).replace('/*SMOOTH_SOURCE*/null',()=>JSON.stringify(read('view/smooth.sh')))
 const root=fs.mkdtempSync('/tmp/ps-up-'),d='/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/data', D=root+d, H=root+'/userdisk/skip_re/skip_login.sh';fs.mkdirSync(D,{recursive:true});
 const write=(p,v)=>fs.writeFileSync(p,v,{mode:0o700});
 const file=(n)=>D+'/'+n
@@ -12,7 +12,7 @@ const exec=cmd=>{
  let r=cp.spawnSync('sh',['-c',safe],{cwd:root,encoding:'utf8',env:{...process.env,PATH:root+':'+process.env.PATH},timeout:10000});
  if(r.error)throw r.error;return r.stdout.trim().replaceAll(root,'').replaceAll('sleep 0.18','sleep 4').replaceAll('/stat','/proc/$pid/stat')
 };
-const env={console,clearInterval,setInterval,setTimeout,clearTimeout,aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',require:()=>({Shell:{execAsync:async cmd=>({output:exec(cmd)})}})};
+const env={console,clearInterval,setInterval,setTimeout,clearTimeout,aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',require:()=>({Shell:{execAsync:async cmd=>({output:exec(cmd)})}})};
 vm.runInNewContext(code+'\nthis.api={setStartup,startup,inspectHold,launchLine,initNativeSafety,nativeSafety}',env);const {setStartup,startup,inspectHold,launchLine,initNativeSafety,nativeSafety}=env.api;
 const locked=()=>exec(`cd ${d}; (exec 8<hold.lock; if flock -n 8; then echo no;else echo yes;fi)`)==='yes';
 const wait=n=>new Promise(r=>setTimeout(r,n));

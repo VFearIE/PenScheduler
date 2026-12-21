@@ -1,10 +1,13 @@
 import aboutIconImg from '../../../images/about_icon.png'
 import speakerMutedImg from '../../../images/speaker-muted.png'
 import speakerOpenImg from '../../../images/speaker-open.png'
+import sleepSunOnImg from '../../../images/sleep-moon-on.png'
+import sleepSunOffImg from '../../../images/sleep-moon-off.png'
+import enhancementChevronImg from '../../../images/enhancement-chevron.png'
 import { collectInfo, hmacSha256, toHex, utf8, probeFps } from '../../lib/report.js'
 
 const APP_VERSION = '__VERSION__'
-const RELEASE = '2026-12-22'
+const RELEASE = '2026-12-23'
 const LEVELS = [60,48,45,30,20,10]
 const DESKTOP_RELOAD_WARNING = '请不要在单次开机生命周期内频繁使用该功能，若重载桌面超过6次，将会引发词典笔整机重启'
 const HINT = '上传前可补充说明或取消'
@@ -20,7 +23,7 @@ const CONFIRM = {
     softReboot:['重载桌面？','软重启会重载词典笔桌面，但不会引起整机重启，如果您不知道它的用途，请不要使用该功能'],
     poweroff:['关闭设备？','确认后立即关机，需按电源键重新开机。'],
     extreme:['开启极致模式？','让列表滚动、切页和高帧动画更流畅，减少掉帧。亮屏时请求 GPU 最高可用频率，耗电和发热会增加。息屏或过热时暂时降频。重启后是否应用由总开关控制。'],
-    reset:['全部还原？','此会抹除笔上调度APP对于词典笔的所有修改或者是调整，若您需要卸载笔上调度APP，请使用该功能，否则可能留下系统隐患。还原会解除无声模式，扬声器可能立即发声。']
+    reset:['全部还原？','此会抹除笔上调度APP对于词典笔的所有修改或者是调整，若您需要卸载笔上调度APP，请使用该功能，否则可能留下系统隐患。还原会解除系统保活并恢复原厂休眠策略，同时解除无声模式，扬声器可能立即发声。']
 }
 
 // Bridge 的绑定依赖页面作用域。空输出不表示成功。
@@ -39,7 +42,7 @@ function dataPath() {
 }
 function quote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'" }
 async function save(dir, file, text) {
-    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','reset.pending','upload.json'].includes(file)) return false
+    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','sleep_mode','sleep_seen','reset.pending','upload.json'].includes(file)) return false
     const path = dir + '/' + file
     const tmp = path + '.new.' + Date.now()
     return await sh('umask 077; mkdir -p '+dir+' && [ ! -d '+path+' ] && [ ! -L '+path+' ] && (set -C; printf %s ' + quote(text) + ' > ' + tmp + ') && mv -f ' + tmp + ' ' + path + ' && echo SAVED') === 'SAVED'
@@ -78,6 +81,8 @@ const FPSCTL_CODE_MD5 = '58405d5e55a0c65bd5d59cbf36c58736'
 const NATIVE_UNSUPPORTED = '当前固件的原生调帧布局尚未验证，已停用调帧和自动恢复以保护桌面。可上传诊断信息；X3S 尚无本版实机验证。'
 const SILENT_UNSUPPORTED = '未找到已适配且唯一可控的板载扬声器线路，未更改设备音频状态。'
 const SILENT_WARNING = '无声模式会禁用词典笔的板载扬声器：即使误触把音量调高，也不会从扬声器放出声音；蓝牙和有线耳机链路仍按原系统输出，只处理板载扬声器。开启后设置会永久保存，并可随开机保持设置自动恢复。'
+const SLEEP_WARNING = '禁用原厂系统休眠后，将阻止已适配固件的自动降暗、息屏降频、Wi-Fi和蓝牙休眠、系统深睡及休眠后的自动关机策略，让设备持续运行，适合音乐播放、蓝牙耳机和远程协助。该开关启用表示禁用原厂休眠，选择会永久保存并在开机后恢复；关闭后恢复本应用接管前的策略。'
+const SLEEP_WARNING_RED = '持续运行可能增加耗电和发热。请关注电量与设备温度；部分固件尚未经完整验证，正式使用前请确认网络和音频链路正常。'
 const SILENT_WARNING_RED = '仍然存在部分未经测试的设备，在用于正式场景前，强烈建议您确认该功能是否能够正常工作，以免造成不必要的损失'
 let _nativeSafety = {ready:false,allowed:false,blocked:true,cls:'未知',board:'',falconMd5:'',reason:'uninitialized',message:'尚未完成设备与引擎身份检查。'}
 let _nativeEpoch = 0

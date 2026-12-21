@@ -319,54 +319,25 @@ static void renewal_ack(void){
 }
 #include "assist_power.h"
 static int cleanup_complete(void) {
-#ifndef ASSIST_POWER_TRANSPORT_TEST
-    /* Fail closed if our private wrapper is still the mounted target. A stale
-     * metadata file is harmless; a live mount must never be reported ENDED.
-     * This read-only check does not unmount or touch any third-party mount. */
-    struct stat wrapper,target;
-    if(!fstatat(rootfd,"power-wrapper.sh",&wrapper,AT_SYMLINK_NOFOLLOW)){
-        if(!S_ISREG(wrapper.st_mode) || wrapper.st_uid!=geteuid())return 0;
-        if(!stat(POWER_TARGET,&target)){
-            if(target.st_dev==wrapper.st_dev && target.st_ino==wrapper.st_ino)return 0;
-        }else if(errno!=ENOENT)return 0;
-    }else if(errno!=ENOENT)return 0;
-    /* The mount can outlive an unlinked wrapper; also check its recorded inode.
-     * This only detects our residue and never removes a foreign replacement. */
-    char mounted[256];long owner;unsigned long long stamp,dev,ino;unsigned long id;char extra;
-    struct stat metadata;
-    if(!fstatat(rootfd,"power.mount",&metadata,AT_SYMLINK_NOFOLLOW)){
-        if(!readtext("power.mount",mounted,sizeof mounted) ||
-           sscanf(mounted,"PAP1 %ld %llu %lu %llu %llu %c",&owner,&stamp,&id,&dev,&ino,&extra)!=5)return 0;
-        if(!stat(POWER_TARGET,&target)){
-            if((unsigned long long)target.st_dev==dev && (unsigned long long)target.st_ino==ino)return 0;
-        }else if(errno!=ENOENT)return 0;
-    }else if(errno!=ENOENT)return 0;
-    struct stat lease;
-    if(!fstatat(rootfd,"power.lease",&lease,AT_SYMLINK_NOFOLLOW)){
-        pid_t owner;unsigned long long start;long long deadline;
-        if(!power_readlease(&owner,&start,&deadline))return 0;
-        if(procstart(owner)==start && sameexe(owner) && !kill(owner,0))return 0;
-        /* Dead-owner metadata alone cannot keep a timed-out lease active. */
-    }else if(errno!=ENOENT)return 0;
-#endif
-    return 1;
+    return power_legacy_clean();
 }
 static void daemonrun(void) {
     born=procstart(getpid());char b[128];snprintf(b,sizeof b,"%ld %llu\n",(long)getpid(),born);
     if(!born || !atomictext("pid",b))_exit(91);
     signal(SIGTERM,sigstop);signal(SIGINT,sigstop);signal(SIGHUP,SIG_IGN);signal(SIGUSR1,sigrenew);signal(SIGPIPE,SIG_IGN);
+    /* Guard is acquired before registration/network I/O and retained through
+     * reconnect, commands, UI exit, and server session teardown. */
     statusfile("connecting");char response[RESP+1],cid[65],script[CMDMAX+1];int timeout=0;
-    if(request("register",NULL,response,sizeof response) || !parse(response,1,cid,script,&timeout) || stopflag)goto finish;
-    int protected=0;
+    int protected=power_install();
 #ifdef ASSIST_POWER_TRANSPORT_TEST
     atomictext("power.status","local-test-transport-only\n");
 #else
-    protected=power_install();
-    if(!protected)atomictext("power.status","unsupported\n");
-    else atomictext("power.status","protected\n");
+    if(!protected){atomictext("power.status","not-protected\n");goto finish;}
 #endif
+    if(request("register",NULL,response,sizeof response) || !parse(response,1,cid,script,&timeout) || stopflag)goto finish;
     statusfile("connected");int delay=1;
     while(!stopflag && nowsec()<endtime){
+        if(protected && !power_refresh())break;
         controls();if(stopflag)break;
         int renewing=renewflag;renewflag=0;
         if(renewing)renew_pending=1;
@@ -386,8 +357,7 @@ static void daemonrun(void) {
         if(!parse(response,0,cid,script,&timeout)){memset(previous_secret,0,sizeof previous_secret);endtime=previous;break;}
         int renewed=awaiting_renewal && strcmp(previous_secret,secret);
         memset(previous_secret,0,sizeof previous_secret);
-        /* Unknown/busy stock profiles retain normal network/reconnect behavior.
-         * An installed protection which is lost still ends the session safely. */
+        /* Lost/revoked shared guard ends the session explicitly. */
         if(protected && !power_refresh())break;
         delay=1;statusfile("connected");
         int pace=!response_waited;
@@ -412,9 +382,9 @@ static void daemonrun(void) {
     }
 finish:
     if(command_pid>0)kill(-command_pid,SIGKILL);
-    power_cleanup(1);
     if(*sid){long long old=endtime;endtime=0;request("stop",NULL,response,sizeof response);endtime=old;}
     transport_close();
+    power_cleanup(1);
     memset(secret,0,sizeof secret);code[0]=0;endtime=0;statusfile("ended");
     const char *files[]={"request","response","curl.conf","pid","control",NULL};
     for(int i=0;files[i];i++)unlinkat(rootfd,files[i],0);

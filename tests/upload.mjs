@@ -6,7 +6,7 @@ import {createHmac} from 'node:crypto'
 const read=p=>fs.readFileSync(p,'utf8')
 const lib=await import('data:text/javascript;base64,'+Buffer.from(read('src/lib/report.js')).toString('base64'))
 const legacy=JSON.parse(read('tests/legacy-fields.json'))
-const source=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('__VERSION__','1.0.9')
+const source=['core','journal','assist','startup','speaker','awake','reset','desktop','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('__VERSION__','1.0.9')
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function test(reject){
  let seen,body,posted,active=false,reads=0,i=0
@@ -36,7 +36,7 @@ async function test(reject){
    if(cmd.includes('echo OK='))return 'OK=1\nPP=1\nCU=1'
    return ''
  }
- const env={...lib,require:()=>({Shell:{execAsync:async cmd=>({output:route(cmd)})}}),UPLOAD_SECRET:'fake',aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',console,setInterval,clearInterval,setTimeout,clearTimeout}
+ const env={...lib,require:()=>({Shell:{execAsync:async cmd=>({output:route(cmd)})}}),UPLOAD_SECRET:'fake',aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',console,setInterval,clearInterval,setTimeout,clearTimeout}
  vm.runInNewContext(source+'\nthis.initialize=initNativeSafety;this.safety=nativeSafety',env)
  await env.initialize('RK3562_Y02_V0')
  assert.equal(env.safety().blocked,false)

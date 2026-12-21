@@ -1,9 +1,12 @@
 <template>
 <div class="page" :style="pageStyle">
   <div class="bar" :style="barStyle">
-    <div class="row" :style="{display:sw<390?'none':'flex'}"><div class="brand"><div class="stroke short"></div><div class="stroke tall"></div><div class="stroke mid"></div></div><text class="name">笔上调度</text></div>
+    <div class="row" :style="{display:headerBrandVisible?'flex':'none'}"><div class="brand"><div class="stroke short"></div><div class="stroke tall"></div><div class="stroke mid"></div></div><text class="name">笔上调度</text></div>
     <text v-if="sw > 760" class="hint">{{ isPortraitV ? '上下滑动浏览' : '左右滑动浏览' }}</text>
-    <div class="row"><text class="readout silentReadout">无声模式:{{ silentReadout }}</text><div class="divider"></div><text class="readout">{{ sw > 375 ? '帧率档位  ' : '' }}{{ selectedFps || fps }} FPS</text><div class="divider"></div><div class="battery"><div class="fill" :style="chargeStyle"></div></div><text class="readout"> {{ battery.capacity }}%</text></div>
+    <div class="headerStatus" :style="headerStatusStyle">
+      <div class="row headerStateRow"><text class="readout silentReadout" :style="headerReadoutStyle">无声模式:{{ silentReadout }}</text><div class="divider" :style="headerDividerStyle"></div><text class="readout sleepReadout" :style="headerReadoutStyle">系统休眠:{{ sleepReadout }}</text></div>
+      <div class="row headerMeta" :style="headerMetaStyle"><text class="readout" :style="headerReadoutStyle">{{ sw > 375 ? '帧率档位  ' : '' }}{{ selectedFps || fps }} FPS</text><div class="divider" :style="headerDividerStyle"></div><div class="battery"><div class="fill" :style="chargeStyle"></div></div><text class="readout" :style="headerReadoutStyle"> {{ battery.capacity }}%</text></div>
+    </div>
   </div>
   <scroller class="rail" :style="railStyle" :scroll-direction="isPortraitV ? 'vertical' : 'horizontal'" :scrollable="!modal" show-scrollbar="false">
     <div class="strip" :style="stripStyle">
@@ -25,18 +28,40 @@
           <div class="btn powerLab rose" :style="tapSize" @click="askConfirm('poweroff')"><text class="label red">关机</text></div>
         </div>
       </div>
-      <!-- 此部分等待6.3Astra进行美化UI，我是6.1Sol，审美能力尚且不足 -->
-      <div class="card hero silentCard" :style="silentCardStyle">
-        <text class="caption sky">无声模式</text>
-        <div class="silentVisual" :style="silentIconStyle">
-          <image class="speakerImage" :src="silent ? speakerMuted : speakerOpen"></image>
-          <div class="speakerSlashTrack"><div class="speakerSlash" :style="{width:silent?'100%':'0%'}"></div></div>
+      <div class="enhancementWrap" :style="enhancementWrapStyle">
+        <div class="card hero enhancementEntry" :style="enhancementEntryStyle" @click="toggleEnhancements">
+          <div class="enhancementEntryBody" :style="enhancementEntryBodyStyle">
+            <div class="enhancementTitle" :style="enhancementTitleStyle"><div class="enhancementTitleRow"><text class="enhancementTitleLine" :style="enhancementTitleTextStyle">系</text><text class="enhancementTitleLine" :style="enhancementTitleSecondCharStyle">统</text></div><div class="enhancementTitleRow"><text class="enhancementTitleLine" :style="enhancementTitleTextStyle">增</text><text class="enhancementTitleLine" :style="enhancementTitleSecondCharStyle">强</text></div></div>
+            <div class="enhancementArrowAnchor" :style="enhancementArrowAnchorStyle"><div class="enhancementChevron" :style="enhancementChevronStyle"><image class="enhancementArrowImage" :src="enhancementChevron"></image></div></div>
+          </div>
+          <text class="enhancementEntryFoot">{{ enhancementExpanded ? '点击收起' : '点击展开' }}</text>
         </div>
-        <div class="silentSwitch" :class="silent ? 'silentSwitchOn' : ''" @click="toggleSilent">
-          <div class="silentSwitchKnob" :class="silent ? 'silentSwitchKnobOn' : ''"></div>
-          <text class="silentSwitchText" :class="silent ? 'silentSwitchTextOn' : ''">{{ busy === 'silent' ? '处理中' : silentState === '已启用' ? '启用' : silentState === '已关闭' ? '关闭' : silentState }}</text>
+        <div class="enhancementCards" :style="enhancementCardsStyle">
+          <div class="card hero silentCard enhancementFeature" :style="enhancementFeatureStyle(0)">
+            <text class="caption sky">无声模式</text>
+            <div class="silentVisual" :style="silentIconStyle">
+              <image class="speakerImage" :src="silent ? speakerMuted : speakerOpen"></image>
+              <div class="speakerSlashTrack"><div class="speakerSlash" :style="{width:silent?'100%':'0%'}"></div></div>
+            </div>
+            <div class="silentSwitch" :class="silent ? 'silentSwitchOn' : ''" @click="enhancementExpanded && toggleSilent()">
+              <div class="silentSwitchKnob" :class="silent ? 'silentSwitchKnobOn' : ''"></div>
+              <text class="silentSwitchText" :class="silent ? 'silentSwitchTextOn' : ''">{{ busy === 'silent' ? '处理中' : silentState === '已启用' ? '启用' : silentState === '已关闭' ? '关闭' : silentState }}</text>
+            </div>
+            <text class="silentInfoLink" @click="enhancementExpanded && showSilentInfo()">ⓘ 无声模式？</text>
+          </div>
+          <div class="card hero sleepCard enhancementFeature" :style="enhancementFeatureStyle(1)">
+            <text class="caption sky">系统休眠</text>
+            <div class="silentVisual" :style="silentIconStyle">
+              <image class="speakerImage" :src="sleepEnabled ? sleepSunOn : sleepSunOff"></image>
+              <div class="speakerSlashTrack"><div class="speakerSlash" :style="{width:sleepEnabled?'100%':'0%'}"></div></div>
+            </div>
+            <div class="sleepSwitch" :class="sleepEnabled ? 'sleepSwitchOn' : ''" @click="toggleSleep">
+              <div class="sleepSwitchKnob" :class="sleepEnabled ? 'sleepSwitchKnobOn' : ''"></div>
+              <text class="sleepSwitchText" :class="sleepEnabled ? 'sleepSwitchTextOn' : ''">{{ busy === 'sleep' ? '处理中' : sleepState === '已启用' ? '禁用' : sleepState === '已关闭' ? '原厂' : sleepState }}</text>
+            </div>
+            <text class="silentInfoLink" @click="enhancementExpanded && showSleepInfo()">ⓘ 系统休眠？</text>
+          </div>
         </div>
-        <text class="silentInfoLink" @click="showSilentInfo">ⓘ 无声模式？</text>
       </div>
       <div class="card hero" :style="cardStyle(1)">
         <div class="between"><text class="caption sky">屏幕帧率</text><text class="small sky">{{ retired ? retired + ' 已停适配' : '目标档位' }}</text></div>
@@ -198,6 +223,7 @@
           <div class="choice" :style="rebootOptionStyle" :class="rebootChoice === 'reboot' ? 'currentChoice' : ''" @click="pickReboot('reboot')"><text class="rebootOptionTitle">直接重启</text><text class="rebootOptionNote">直接整机重启词典笔</text></div>
         </div>
         <div v-if="modal === 'silentInfo'"><text class="desc">{{ silentDescription }}</text><text class="silentWarning">{{ silentWarning }}</text></div>
+        <div v-if="modal === 'sleepInfo'"><text class="desc">{{ sleepDescription }}</text><text class="silentWarning">{{ sleepWarning }}</text></div>
         <div v-if="modal === 'modelRisk'">
           <text class="riskPair">自动识别：{{ autoClass === '未知' ? '未知' : autoClass+' 类' }}　手动选择：{{ pendingModel }} 类</text>
           <text class="desc">{{ message }}</text>
@@ -229,11 +255,12 @@
         <div v-if="modal === 'ann'"><text class="small">{{ annLoading ? '正在刷新…' : annTime }}</text><text class="desc">{{ annText || '暂无公告' }}</text><text v-if="annError" class="note red">{{ annError }}</text></div>
         <div v-if="modal === 'note'"><text class="note">发送机型、固件、渲染引擎、系统状态和帧率诊断。请勿填写个人信息。</text><div class="input" @click="openSupplementIME"><text class="label">{{ suppText || '点击补充说明（选填）' }}</text></div><text class="small">{{ suppText.length }} / 200  {{ imeHint }}</text></div>
         <div v-if="modal === 'result'"><text class="desc">{{ message }}</text><text class="detail">10 档负载  {{ t10 }}     60 档负载  {{ t60 }}</text><text class="detail">负载比  {{ ratio }}    判定阈值  1.75x</text></div>
-        <text v-if="modal === 'confirm' || modal === 'info' || modal === 'resetFailed' || modal === 'wait'" class="desc">{{ message }}</text>
+        <text v-if="modal === 'confirm' || modal === 'info' || modal === 'unsupported' || modal === 'resetFailed' || modal === 'wait'" class="desc">{{ message }}</text>
         <text v-if="modal === 'confirm' && action === 'softReboot'" class="reloadWarning">{{ desktopReloadWarning }}</text>
         <div v-if="modal === 'wait'" class="progress"><div class="progressBar" :style="{width: stage}"></div></div>
       </scroller>
       <div v-if="modal === 'silentInfo'" class="btn primary" :class="silentInfoLeft ? 'silentWaiting' : ''" @click="closeSilentInfo"><text class="white">{{ silentInfoLeft ? '我已了解（'+silentInfoLeft+'s）' : '我已了解' }}</text></div>
+      <div v-if="modal === 'sleepInfo'" class="btn primary" :class="sleepInfoLeft ? 'silentWaiting' : ''" @click="closeSleepInfo"><text class="white">{{ sleepInfoLeft ? '我已了解（'+sleepInfoLeft+'s）' : '我已了解' }}</text></div>
       <div v-if="modal === 'motionMenu'" class="btn" @click="dismiss"><text class="label">返回</text></div>
       <div v-if="modal === 'modelRisk'" class="between">
         <div class="btn half" @click="cancelModelWarning"><text class="label">取消</text></div>
@@ -249,6 +276,7 @@
         <div class="btn third" @click="dismiss"><text class="label">确定</text></div>
         <div class="btn long primary" @click="uploadFromResult"><text class="white">上传运行日志</text></div>
       </div>
+      <div v-if="modal === 'unsupported'" class="between"><div class="btn half" @click="uploadFromUnsupported"><text class="label">上传运行日志</text></div><div class="btn half primary" @click="dismiss"><text class="white">确定</text></div></div>
       <div v-if="modal === 'resetFailed'" class="between"><div class="btn half" @click="dismiss"><text class="label">确定</text></div><div class="btn half danger" @click="retryReset"><text class="white">重试</text></div></div>
       <div v-if="modal === 'info' || (modal === 'result' && checkState !== 'no')" class="btn primary" @click="dismiss"><text class="white">确定</text></div>
     </div>

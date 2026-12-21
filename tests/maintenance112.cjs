@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const r=n=>fs.readFileSync('view/'+n+'.js','utf8');let now=0,executed=[];
-const source=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(r).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=');
-const ctx={console,Date:class extends Date{static now(){return now}},setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerOpenImg:'',speakerMutedImg:'',require(){throw Error('no native expected')},executed};
+const source=['core','journal','assist','startup','speaker','awake','reset','desktop','page','actions','network','lifecycle'].map(r).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=');
+const ctx={console,Date:class extends Date{static now(){return now}},setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',speakerMutedImg:'',require(){throw Error('no native expected')},executed};
 vm.runInNewContext(source+"\nsh=async c=>{executed.push(c);return ''};completeReset=async()=>{executed.push('RESET');return {ok:true}};this.set=fn=>completeReset=fn;",ctx);
 const p=Object.assign(ctx.root.data(),ctx.root.methods,{ready:true,visible:true,_jobs:{},later(n,fn){this._jobs[n]=fn}});
 (async()=>{

@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');let now=0,calls=0,release;
-const code=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=');
-const env={console,Date:{now:()=>now},setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerOpenImg:'',speakerMutedImg:'',require(){throw Error('no native')},mock:()=>{calls++;return {ok:false,step:'状态未及时更新'}}};
+const code=['core','journal','assist','startup','speaker','awake','reset','desktop','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=');
+const env={console,Date:{now:()=>now},setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',speakerMutedImg:'',require(){throw Error('no native')},mock:()=>{calls++;return {ok:false,step:'状态未及时更新'}}};
 vm.runInNewContext(code+'\ncompleteReset=()=>mock();this.api={reloadDesktop};',env);
 const p=Object.assign(env.root.data(),env.root.methods,{ready:true,_jobs:{},later(n,f){this._jobs[n]=f}});
 (async()=>{

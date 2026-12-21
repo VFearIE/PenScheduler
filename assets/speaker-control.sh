@@ -105,12 +105,20 @@ case "${1:-}" in status|disable|restore|boot) ;; *) echo 'error command'; exit 0
 exec 9>"$state/transaction"
 flock -n 9 || { echo 'error busy'; exit 0; }
 
+stop_owned_retry() {
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        stop_owned "$1" && return 0
+        sleep 0.05
+    done
+    return 1
+}
+
 # Cancel repair before any restore attempt, including an unsupported/dead
 # driver. Retain the baseline and report failure if hardware cannot restore.
 if [ "$1" = restore ]; then
     rm -f "$state/enabled"
-    stop_owned watcher.pid || { echo 'error busy'; exit 0; }
-    stop_owned holder.pid || { echo 'error busy'; exit 0; }
+    stop_owned_retry watcher.pid || { echo 'error busy'; exit 0; }
+    stop_owned_retry holder.pid || { echo 'error busy'; exit 0; }
 fi
 current=$(route status) || {
     result=$?

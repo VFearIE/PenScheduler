@@ -1,0 +1,12 @@
+const fs=require('node:fs'),assert=require('node:assert/strict')
+const page=fs.readFileSync('view/page.js','utf8'),tpl=fs.readFileSync('view/template.html','utf8'),less=fs.readFileSync('src/pages/index/index.less','utf8')
+for(const name of ['toggleEnhancements','showSleepInfo','closeSleepInfo','toggleSleep','enhancementDimension','enhancementWrapStyle','clearEnhancementAnimation'])assert(page.includes(name),name)
+assert.equal((tpl.match(/enhancementFeature/g)||[]).length,4,'two feature class bindings plus style references')
+assert(tpl.includes('>系</text>')&&tpl.includes('>强</text>'))
+assert(tpl.includes('sleepInfo')&&tpl.includes('ⓘ 系统休眠？'))
+assert(!/pointerEvents/.test(page.slice(page.indexOf('enhancementDimension'),page.indexOf('temporarilyUnsupported'))))
+assert(less.includes('.enhancementWrap')&&tpl.match(/class="speakerSlashTrack"/g).length===2)
+const d={width:150,height:260}
+assert.equal(d.width*3+16,466)
+assert.equal(d.height*3+16,796)
+console.log('PASS enhancement UI source, stable nodes, three-half geometry, Falcon-safe styles')

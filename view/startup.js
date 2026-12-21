@@ -35,9 +35,11 @@ if [ -x "$b" ] && [ -f "$b" ]; then echo on; else echo off; fi`)
     return {hook,match,active,reuse:rows.includes('reuse')}
 }
 // Insert immediately after the shebang, before any early exit. Keep non-owned lines byte-for-byte.
-async function editHook(hook,dir,on,removeExact=false){
-    if(!HOOKS.includes(hook)||!dir)return false
-    const cmd=`p=${quote(hook)}; tag=${quote(TAG)}; line=${quote(launchLine(dir))}; on=${on?1:0}; remove_exact=${removeExact?1:0}
+async function editHook(hook,dir,on,removeExact=false,kind='boot'){
+    if(!HOOKS.includes(hook)||!dir||!['boot','awake'].includes(kind))return false
+    const tag=kind==='awake'?'# [笔上调度 系统休眠]':TAG
+    const line=kind==='awake'?'[ -x '+dir+'/awake-boot.sh ] && '+dir+'/awake-boot.sh &':launchLine(dir)
+    const cmd=`p=${quote(hook)}; tag=${quote(tag)}; line=${quote(line)}; on=${on?1:0}; remove_exact=${removeExact?1:0}
 if [ "$on" = 1 ]; then mkdir -p "\${p%/*}" || exit 1
 elif [ ! -e "$p" ] && [ ! -L "$p" ]; then echo OK; exit 0; fi
 ${resolveHook}

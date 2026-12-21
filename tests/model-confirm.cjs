@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
-const code=['core','journal','assist','startup','speaker','reset','desktop','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.app=');
+const code=['core','journal','assist','startup','speaker','awake','reset','desktop','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.app=');
 function harness(){
  const calls={shell:[],load:0,probe:0,set:[],startup:[]};let fps=30;
- const env={clock:88888,Date:{now:()=>env.clock},writes:[],aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',clearTimeout,clearInterval,setTimeout,console,
+ const env={clock:88888,Date:{now:()=>env.clock},writes:[],aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',clearTimeout,clearInterval,setTimeout,console,
   require(name){
    if(name==='bridge')return {Shell:{execAsync:async cmd=>{calls.shell.push(cmd);return {output:cmd.includes('/setRenderConfig')?'{"ret":0}':cmd.includes('get_pcba_version')?'Cherry-3566_V0':''}}}};
    assert.equal(name,'fpsctl');calls.load++;

@@ -38,6 +38,15 @@ jobs:
           echo "ZIG_EXE=$ZIG_EXE" >> "$GITHUB_ENV"
       - name: Regression tests
         run: |
+          node tests/enhancements113.cjs
+          node tests/enhancements-runtime113.cjs
+          node tests/audio-diagnostics113.mjs
+          node tests/unsupported-upload113.cjs
+          node tests/header113.cjs
+          node tests/sleep-refresh113.cjs
+          node tests/awake-backend113.cjs
+          node tests/awake-boot113.cjs
+          sudo python3 tools/power_test.py
           node tests/maintenance112.cjs
           node tests/retry-desktop112.cjs
           node tests/reset112.cjs

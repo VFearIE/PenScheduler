@@ -60,8 +60,8 @@ def main():
     binary.chmod(0o700)
     (args.out/'assist-ca.pem').chmod(0o600)
     manifest = {name: dict(size=(args.out/name).stat().st_size, sha256=hashlib.sha256((args.out/name).read_bytes()).hexdigest()) for name in ('assist-device', 'assist-ca.pem')}
-    manifest['sources'] = {str(path.relative_to(ROOT)): dict(size=path.stat().st_size, sha256=hashlib.sha256(path.read_bytes()).hexdigest()) for path in (ROOT/'tools/assist_device.c', ROOT/'tools/assist_transport.c', ROOT/'tools/assist_transport_parent.h', ROOT/'tools/assist_power.h', ROOT/'tools/assist_power_profile.h', ROOT/'tools/assist_build.py')}
-    manifest['build'] = dict(target='aarch64-linux-musl', static=True, power_guard=True, transport_test=False, connection_reuse=not args.no_reuse, worker_target=None if args.no_reuse else 'aarch64-linux-gnu.2.17', fallback='curl-shortpoll')
+    manifest['sources'] = {str(path.relative_to(ROOT)): dict(size=path.stat().st_size, sha256=hashlib.sha256(path.read_bytes()).hexdigest()) for path in (ROOT/'tools/assist_device.c', ROOT/'tools/assist_transport.c', ROOT/'tools/assist_transport_parent.h', ROOT/'tools/assist_power.h', ROOT/'native/power/awake.c', ROOT/'native/power/profiles.h', ROOT/'native/power/profiles.c', ROOT/'tools/power_build.py', ROOT/'tools/assist_build.py')}
+    manifest['build'] = dict(target='aarch64-linux-musl', static=True, power_guard=True, shared_power_helper='awake-helper', transport_test=False, connection_reuse=not args.no_reuse, worker_target=None if args.no_reuse else 'aarch64-linux-gnu.2.17', fallback='curl-shortpoll')
     (args.out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
     print(json.dumps(manifest, indent=2))
 

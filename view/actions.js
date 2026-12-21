@@ -62,7 +62,7 @@
         pickFps(f){
             if(this.resetBlocked){this.info('请先完成全部还原','上次还原尚未完成，请从全部还原重试。');return}
             if(!this.ready||!this.visible||this.dead||this.modal||!LEVELS.includes(f)||(this.busy && this.busy!=='fps'))return
-            if(modelClass(this)==='D'){this.info('暂不支持类',D_CLASS_DESCRIPTION);return false}
+            if(modelClass(this)==='D'){this.adaptationUnsupported('暂不支持类',D_CLASS_DESCRIPTION);return false}
             if(this.retired){this.info('已停止适配',this.retired+' 暂无稳定的调帧方式，可使用上传诊断功能。');return}
             if(!this.busy && f===this.appliedFps && f===this.savedFps){this.cancelPick();return}
             this.cancelPick(f)
