@@ -31,8 +31,8 @@ lib=$(awk '$2 ~ /^r.x/ && $6 ~ /^\\/(usr\\/)?lib\\/libfalcon\\.so$/ && NF==6 {pr
 case "$lib" in /lib/libfalcon.so|/usr/lib/libfalcon.so) ;; *) exit 1;; esac
 inode=$(stat -Lc %i "$lib" 2>/dev/null) || exit 1
 awk -v lib="$lib" -v inode="$inode" '$6==lib && $2 ~ /^r.x/ && $5==inode && NF==6 {ok=1} END{exit !ok}' /proc/$p/maps || exit 1
-hash=$(md5sum "$lib" 2>/dev/null) || exit 1; hash=\${hash%% *}
-[ "$hash" = 1605307879cae1d5038e9289e3231302 ] || exit 1
+# Falcon file identity must match the running mapping. Compatibility itself
+# is verified below by the native probe, including the rate getter.
 awk '$6 ~ /\\/libjsapi_fpsctl.*\\.so/ && !(NF==6 || (NF==7 && $7=="(deleted)")) {bad=1} END{exit bad}' /proc/$p/maps || exit 1
 mods=$(awk '$6 ~ /\\/libjsapi_fpsctl.*\\.so/ {print $6}' /proc/$p/maps | sort -u)
 for f in $mods; do

@@ -9,7 +9,7 @@ const $dataDir='/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data';
 let fps=30;
 function require(name){if(name==='bridge')return {Shell:{execAsync:async c=>({output:cp.execFileSync('/bin/sh',['-c',c.replace($dataDir,process.cwd()).replace('/proc/$p/stat','./desktop.stat').replaceAll('/proc/$p/maps','./desktop.maps')],{encoding:'utf8'})})}};
 fs.appendFileSync('native.calls',name+'\\n');
-return {probe:()=>JSON.stringify({ok:true,hasGetter:true,fps,intervalMs:Math.floor(1000/fps)}),setFps:f=>{fps=f;return '{"ok":true}'}}}
+return {probe:()=>JSON.stringify({ok:!fs.existsSync('probe.fail'),hasGetter:true,fps,intervalMs:Math.floor(1000/fps)}),setFps:f=>{fs.appendFileSync('native.sets',String(f)+'\\n');fps=f;return '{"ok":true}'}}}
 '''+page+'''\npage.mounted.call({$page:{finish(){fs.appendFileSync('finished',String(fps)+'\\n')}}})'''
 with tempfile.TemporaryDirectory(dir='/tmp') as tmp, socket.socket(socket.AF_UNIX) as sock:
  d=P(tmp);sock.bind(tmp+'/mock.sock')
@@ -40,17 +40,38 @@ with tempfile.TemporaryDirectory(dir='/tmp') as tmp, socket.socket(socket.AF_UNI
   (d/'boot.sh').rename(d/'boot.sh.disabled');assert p.wait(timeout=3)==0;print('PASS C shell -> restore.vue -> matching receipt, restart, page finish, disable')
  finally:
   if p.poll() is None:p.terminate();p.wait(timeout=4)
- # A stale valid resume request cannot authorize Cherry or an unverified P5.
+ # Same-board Falcon variants must complete the actual worker -> page route.
  (d/'boot.sh.disabled').rename(d/'boot.sh')
- write('resume.pending','123-222 60 00000000-0000-0000-0000-000000000000\n')
+ write('falcon.hash','c27ab49651e9954547c21b2fa1c6d900')
+ write('target_fps','48');stamp(333);p=start()
+ try:
+  until('123-333 1')
+  assert (d/'finished').read_text().split()[-1]=='48'
+  (d/'boot.sh').rename(d/'boot.sh.disabled');assert p.wait(timeout=3)==0
+ finally:
+  if p.poll() is None:p.terminate();p.wait(timeout=4)
+ print('PASS alternate P5 Falcon: worker -> native probe -> set/readback -> matching receipt')
+ (d/'boot.sh.disabled').rename(d/'boot.sh')
+ write('target_fps','60');stamp(444);write('model_mode','C');write('model_route_v110','C')
+ write('get_pcba_version','#!/bin/sh\necho RK3566_Custom_V0\n');p=start()
+ try:
+  until('123-444 1')
+  (d/'boot.sh').rename(d/'boot.sh.disabled');assert p.wait(timeout=3)==0
+ finally:
+  if p.poll() is None:p.terminate();p.wait(timeout=4)
+ print('PASS previously confirmed manual C route survives worker restore')
+ (d/'boot.sh.disabled').rename(d/'boot.sh');write('model_mode','auto');(d/'model_route_v110').unlink()
+ write('resume.pending','123-444 60 00000000-0000-0000-0000-000000000000\n')
  def rejected():
   (d/'resume.ok').unlink(missing_ok=True);(d/'native.calls').unlink(missing_ok=True)
   subprocess.run(['node','page.cjs'],cwd=d,env=dict(os.environ,PATH=tmp+':'+os.environ['PATH']),check=True,timeout=4)
   assert not (d/'native.calls').exists();assert not (d/'resume.ok').exists()
  for board in ['Cherry-3566_V0','RK3566_Cherry_V0']:
   write('get_pcba_version','#!/bin/sh\necho '+board+'\n');rejected()
- write('get_pcba_version','#!/bin/sh\necho Almond_V0\n')
- write('falcon.hash','3125cef087dd8df1f3fe98166201a2a0');rejected()
- write('falcon.hash','1605307879cae1d5038e9289e3231302')
+ write('get_pcba_version','#!/bin/sh\necho Almond_V0\n');write('probe.fail','1')
+ (d/'native.sets').unlink(missing_ok=True);(d/'resume.ok').unlink(missing_ok=True)
+ subprocess.run(['node','page.cjs'],cwd=d,env=dict(os.environ,PATH=tmp+':'+os.environ['PATH']),check=True,timeout=4)
+ assert not (d/'native.sets').exists() and not (d/'resume.ok').exists()
+ (d/'probe.fail').unlink()
  write('desktop.maps','1000-2000 r-xp 00000000 00:01 123 /usr/lib/libfalcon.so\n2000-3000 r-xp 00000000 00:01 124 /other/libjsapi_fpsctl_old.so\n');rejected()
- print('PASS restore page rejects Cherry, unverified Falcon and stale fpsctl before native require; always finishes')
+ print('PASS automatic Cherry and stale module rejected; failed layout probe performs zero writes or success receipts')

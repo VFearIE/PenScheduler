@@ -13,12 +13,13 @@
                 if(this.available()){this.autoChecked=true;this.announcement(true)}
             },1000)
         },
-        onShow(){if(!this.dead){this.visible=true;this._sleepNextRead=0;this.event('app.show',{fps:this.fps,target:this.savedFps,persistent:this.persistent});if(this.modal==='assist'){this.ensureAssist();if(this._assist)this._assist.open()}this.resume()}},
+        onShow(){if(!this.dead){this.visible=true;this._sleepNextRead=0;this.event('app.show',{fps:this.fps,target:this.savedFps,persistent:this.persistent});if(this.modal==='assist'){this.ensureAssist();if(this._assist)this._assist.open()}if(this.modal==='powerKeyChallenge')this.pollPowerKey();this.resume()}},
         onHide(){
             this.event('app.hide',{fps:this.fps,target:this.savedFps,pending:!!this.pendingFps})
             if(this._journal)this._journal.flush().catch(()=>{})
             if(this._jobs)clearTimeout(this._jobs.sleepInfoTimer)
-            if(this.modal==='sleepInfo')this.dismiss()
+            if(this.modal==='sleepInfo'||this.modal==='powerKeyManual')this.dismiss()
+            if(this._jobs)clearTimeout(this._jobs.powerKeyPoll)
             this._resetAuthorized=false;if(this.modal==='resetFailed')this.dismiss()
             if(typeof this.clearEnhancementAnimation==='function')this.clearEnhancementAnimation()
             this.visible=false;this.session++;this.cancelPick();this.stopDrive()
@@ -33,6 +34,7 @@
             if(this.dead)return
             this.event('app.unload',{fps:this.fps,target:this.savedFps})
             if(this._journal)this._journal.flush().catch(()=>{})
+            this.stopPowerKey()
             this.dead=true;this.onHide();this.finishNote(false)
             if(this._jobs) Object.keys(this._jobs).forEach(k=>clearTimeout(this._jobs[k]))
             try {if(this._uuid)this._gm.closeTextEdit(this._uuid)}catch(_){}

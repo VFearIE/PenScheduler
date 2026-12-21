@@ -8,6 +8,8 @@ const page={dir:'/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data',rese
  assert.equal(e.api.parseAwake('{"ok":true,"protected":true,"user":true,"assist":false,"profile":"RK3562_Y02_V0"}').protected,true);
  e.override('prepare',async()=>true);e.override('boot',async()=>true);
  const actions=[];e.override('run',async(d,a)=>{actions.push(a);return {ok:true,protected:a==='user-on',user:a==='user-on',profile:'RK3562_Y02_V0'}});
+ assert.equal(await e.api.updateSleepState(page,true),false);assert.deepEqual(actions,[]);assert.equal(records.sleep_mode,undefined);
+ records.sleep_key_verified='detected';
  assert(await e.api.updateSleepState(page,true));assert.equal(records.sleep_mode,'1');assert.equal(page.sleepEnabled,true);assert.deepEqual(actions,['user-on']);
  assert(await e.api.updateSleepState(page,false));assert.equal(records.sleep_mode,'0');assert.equal(page.sleepEnabled,false);
  e.override('run',async()=>({ok:false,reason:'unreviewed-stock-profile'}));assert.equal(await e.api.updateSleepState(page,true),false);assert.equal(records.sleep_mode,'0');assert.match(page.failure,/系统休眠/);

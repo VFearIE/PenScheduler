@@ -96,7 +96,7 @@ trap 'stopping=1; exit 0' INT TERM HUP
 # it even while the initial durable rewrite is still running.
 record_gpu || exit 1
 initialized=1
-if [ "$(get_pcba_version)" = Almond_V0 ] && [ "$(md5sum /usr/lib/libfalcon.so | cut -d ' ' -f 1)" = 1605307879cae1d5038e9289e3231302 ]; then normal=1; fi
+if [ "$(get_pcba_version)" = Almond_V0 ]; then normal=1; fi
 prev=''
 while [ ! -e "$D/reset.pending" ] && [ -f "$D/smooth.sh" ] && [ -f "$D/gpu_session" ]; do
     [ -f gpu_session ] && read -r token policy < gpu_session || break

@@ -94,22 +94,35 @@ function harness(){
   console.log('PASS exact P5 fingerprint: six levels and readback retained; rejection revokes cached module')
 }
 {
-  for(const reply of [`FALCON=${cherry}\nMODULE=verified`,'',`FALCON=${p5}\nMODULE=unknown`,'FALCON=bad\nMODULE=verified']){
+  for(const reply of ['',`FALCON=${p5}\nMODULE=unknown`,'FALCON=bad\nMODULE=verified']){
     const h=harness();h.reply(reply)
     const s=await h.initNativeSafety('Almond_V0')
     assert.equal(s.allowed,false);assert.equal(s.blocked,true)
     assert.equal(h.probeNativeFps(),null);assert.equal(await h.setLevel(60,'C'),false)
     assert.equal(h.calls.load,0)
   }
+  {
+    const h=harness();h.reply(`FALCON=${cherry}\nMODULE=verified`)
+    const s=await h.initNativeSafety('Almond_V0')
+    assert.equal(s.allowed,true);assert.equal(s.blocked,false);assert.equal(s.reason,'validated_runtime')
+    assert.equal(await h.setLevel(60,'C'),true)
+    assert.equal(h.calls.load,1);assert.equal(h.calls.probe,3);assert.deepEqual(h.calls.set,[60])
+  }
+  {
+    const h=harness();h.reply(`FALCON=${cherry}\nMODULE=verified`);h.failProbe()
+    const s=await h.initNativeSafety('Almond_V0')
+    assert.equal(s.allowed,false);assert.equal(s.blocked,true);assert.equal(s.reason,'unverified_engine')
+    assert.equal(h.calls.load,1);assert.equal(await h.setLevel(60,'C'),false);assert.deepEqual(h.calls.set,[])
+  }
   for(const [board,hash] of [['RK3562_Olive_V0',olive],['RK3562_Melon_V0',melon]]){
     const h=harness();h.reply(`FALCON=${hash}\nMODULE=verified`)
     assert.equal((await h.initNativeSafety(board)).allowed,true)
     assert.equal(await h.setLevel(48,'B'),true)
     h.reply(`FALCON=${p5}\nMODULE=verified`)
-    assert.equal((await h.initNativeSafety(board)).allowed,false)
-    assert.equal(await h.setLevel(60,'B'),false)
+    assert.equal((await h.initNativeSafety(board)).allowed,true,'same-board runtime-compatible Falcon must be accepted')
+    assert.equal(await h.setLevel(60,'B'),true)
   }
-  console.log('PASS unknown Falcon, stale module and incomplete identity denied before require; X6P/Melon and Olive retained')
+  console.log('PASS unknown same-board Falcon uses runtime probe; stale module and incomplete identity remain denied; X6P/Melon and Olive retained')
 }
 {
   const h=harness();await h.initNativeSafety('RK3562_Y02_V0');h.reply('{"ret":0}')

@@ -47,12 +47,11 @@ target() {
 }
 active() { [ ! -e "$D/reset.pending" ] && [ -x "$D/boot.sh" ] && { [ "$POLICY" = S ] || [ -f "$D/target_fps" ]; } && [ "$D/boot.sh" -ef "$0" ]; }
 restore_page() {
+    # The restore page checks the current process, module and native layout.
     forced=0
     if [ "$(cat model_mode 2>/dev/null)" = C ] && [ "$(cat model_route_v110 2>/dev/null)" = C ]; then forced=1; fi
     if [ "$forced" != 1 ]; then
         case "$(get_pcba_version)" in Almond_V0) ;; *) return 1;; esac
-        digest=$(md5sum /usr/lib/libfalcon.so 2>/dev/null) || return 1
-        [ "${digest%% *}" = 1605307879cae1d5038e9289e3231302 ] || return 1
     fi
     case "$(cat model_mode 2>/dev/null)" in auto|C) ;; *) return 1;; esac
     [ ! -L resume.pending ] && [ ! -L resume.ok ] || return 1

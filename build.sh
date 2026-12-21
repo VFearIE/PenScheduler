@@ -9,6 +9,8 @@ if [ ! -f "${ASSIST_STAGE:-.build/assist}/assist-device" ] || [ tools/assist_dev
         python3 tools/assist_build.py --out "${ASSIST_STAGE:-.build/assist}"
     fi
 fi
+python3 tools/power_key_build.py
+cp .build/power-key-check/power-key-check assets/power-key-check
 python3 tools/power_build.py --out .build/power
 cp .build/power/awake-helper assets/awake-helper
 python3 tools/speaker_build.py

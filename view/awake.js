@@ -64,6 +64,7 @@ function sleepFailureMessage(reason){
 async function updateSleepState(page,next){
     const dir=page.dir
     if(!dir||page.resetBlocked)return false
+    if(next&&!['detected','manual'].includes(await load(dir,'sleep_key_verified'))){page.info('请先验证电源键','请从系统休眠开关完成首次说明与电源键功能验证。');return false}
     page._sleepVersion=(page._sleepVersion||0)+1
     if(!await prepareAwake(dir)){page.info('系统休眠未更改','无法准备系统保活资源。');return false}
     const before=(await load(dir,'sleep_mode'))==='1'
@@ -117,4 +118,31 @@ printf %s ${quote(script)} > "$t" && sh -n "$t" && chmod 700 "$t" && mv -f "$t" 
     }
     for(const hook of HOOKS){if(!await editHook(hook,dir,false,true,'awake'))return false}
     return await sh('cd '+dir+' && [ ! -L awake-boot.sh ] && rm -f awake-boot.sh && echo REMOVED')==='REMOVED'
+}
+
+async function powerKeyPrepare(dir){
+    if(!/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/data$/.test(String(dir||'')))return false
+    const base=dir.replace(/\/data$/,''),active=typeof $workspace==='string'?$workspace.replace(/\/+$/,''):''
+    const candidates=[active,base+'/a',base+'/b'].filter(p=>/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/[ab]$/.test(p)).map(quote).join(' ')
+    return await sh(`umask 077
+mkdir -p ${dir}/assets ${dir}/power-key-check || exit 1
+[ ! -L ${dir}/assets ] && [ ! -L ${dir}/power-key-check ] && chmod 700 ${dir}/power-key-check || exit 1
+for n in power-key-check power-key-check.next; do [ ! -L ${dir}/assets/$n ] && [ ! -d ${dir}/assets/$n ] || exit 1; done
+src=
+for p in ${candidates}; do if [ -f "$p/assets/power-key-check" ] && [ ! -L "$p/assets/power-key-check" ]; then src=$p/assets/power-key-check; break; fi; done
+[ -n "$src" ] || exit 1
+if [ -f ${dir}/assets/power-key-check ] && cmp -s "$src" ${dir}/assets/power-key-check; then echo READY; exit 0; fi
+cp "$src" ${dir}/assets/power-key-check.next && chmod 700 ${dir}/assets/power-key-check.next && mv -f ${dir}/assets/power-key-check.next ${dir}/assets/power-key-check && echo READY`)==='READY'
+}
+async function powerKeyRun(dir,action,token){
+    if(!/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/data$/.test(String(dir||''))||!['start','status','cancel'].includes(action)||!/^([a-f0-9]{32})$/.test(String(token||'')))return {ok:false,state:'error',reason:'invalid-request',token}
+    const root=dir+'/power-key-check',bin=dir+'/assets/power-key-check'
+    const args=action==='start'?`p=$(pidof miniapp 2>/dev/null); case "$p" in ''|*[!0-9]*) exit 1;; esac
+read -r line < /proc/$p/stat || exit 1; set -- $line
+${quote(bin)} start ${quote(root)} ${quote(token)} "$p" "\${22}"`:quote(bin)+' '+action+' '+quote(root)+' '+quote(token)
+    try{
+        const raw=await sh(args),r=JSON.parse(raw)
+        if(!r||typeof r.ok!=='boolean'||r.token!==token||!['ready','waiting','passed','timeout','error','cancelled'].includes(r.state))throw Error('invalid')
+        return r
+    }catch(_){return {ok:false,state:'error',reason:'listener-unavailable',token}}
 }

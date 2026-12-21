@@ -18,6 +18,7 @@ function page(w,h,p){const x=Object.assign(e.root.data(),e.root.methods,{ready:t
   p.toggleEnhancements();p.clearEnhancementAnimation();assert.equal(p.enhancementVisible,2);
  }
  const p=page(936,280,false);p.enhancementExpanded=true;p.updateSleep=async next=>{updates++;return true};p.readSleep=async()=>{p.sleepAvailable=true};
- await p.toggleSleep();assert.equal(p.modal,'sleepInfo');assert.equal(updates,0);now+=2999;await p.closeSleepInfo();assert.equal(saved,0);assert.equal(p.modal,'sleepInfo');now++;await p.closeSleepInfo();assert.equal(saved,1);assert.equal(p.modal,'');await p.toggleSleep();assert.equal(updates,1);assert.equal(p.sleepEnabled,true);
- p.enhancementExpanded=false;await p.toggleSleep();assert.equal(updates,1);console.log('PASS 10 layout modes half-size and single-axis3half expansion, sequence, arrow rotation/reversal/hide settlement; first sleep interaction0 writes,2999ms blocked,3000ms ack,explicit toggle,collapsed action denied');
+ let challenges=0;p.startPowerKeyChallenge=async()=>{challenges++;p.modal='powerKeyChallenge'};
+ await p.toggleSleep();assert.equal(p.modal,'sleepInfo');assert.equal(updates,0);now+=9999;await p.closeSleepInfo();assert.equal(saved,0);assert.equal(p.modal,'sleepInfo');now++;await p.closeSleepInfo();assert.equal(challenges,1);assert.equal(saved,0);assert.equal(p.modal,'powerKeyChallenge');p.dismiss();p.sleepKeyVerified=true;await p.toggleSleep();assert.equal(updates,1);assert.equal(p.sleepEnabled,true);
+ p.enhancementExpanded=false;await p.toggleSleep();assert.equal(updates,1);console.log('PASS 10 layout modes half-size and single-axis3half expansion, sequence, arrow rotation/reversal/hide settlement; first sleep interaction0 writes,9999ms blocked,10000ms ack,explicit toggle,collapsed action denied');
 })().catch(x=>{console.error(x);process.exitCode=1});

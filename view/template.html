@@ -223,7 +223,9 @@
           <div class="choice" :style="rebootOptionStyle" :class="rebootChoice === 'reboot' ? 'currentChoice' : ''" @click="pickReboot('reboot')"><text class="rebootOptionTitle">直接重启</text><text class="rebootOptionNote">直接整机重启词典笔</text></div>
         </div>
         <div v-if="modal === 'silentInfo'"><text class="desc">{{ silentDescription }}</text><text class="silentWarning">{{ silentWarning }}</text></div>
-        <div v-if="modal === 'sleepInfo'"><text class="desc">{{ sleepDescription }}</text><text class="silentWarning">{{ sleepWarning }}</text></div>
+        <div v-if="modal === 'sleepInfo'"><text class="desc">{{ sleepDescription }}</text><text class="silentWarning" :style="sleepWarningStyle">{{ sleepWarning }}</text></div>
+        <div v-if="modal === 'powerKeyChallenge'"><text class="desc">请短按一次设备电源键。如果屏幕关闭，请再次按电源键唤醒，返回后完成确认。请勿长按。</text><text class="desc">{{ powerKeySaveError ? '确认记录未保存，请再次点击确认重试。' : powerKeyState === 'passed' ? '已检测到电源键按下和松开，请确认下方风险。' : powerKeyState === 'waiting' ? '正在监听电源键…' : powerKeyState === 'starting' ? '正在准备检测，请稍候…' : powerKeyState === 'save-error' ? '确认记录未保存，请重试。' : '未能完成自动检测，可重试或使用下方人工确认。' }}</text></div>
+        <div v-if="modal === 'powerKeyManual'"><text class="sleepKeyWarning">检测不到可能是APP兼容性问题，选择此选项，请您务必确认电源键是否能够正常工作，否则禁用系统休眠后将有可能无法唤醒屏幕，请您确认正常</text></div>
         <div v-if="modal === 'modelRisk'">
           <text class="riskPair">自动识别：{{ autoClass === '未知' ? '未知' : autoClass+' 类' }}　手动选择：{{ pendingModel }} 类</text>
           <text class="desc">{{ message }}</text>
@@ -260,7 +262,13 @@
         <div v-if="modal === 'wait'" class="progress"><div class="progressBar" :style="{width: stage}"></div></div>
       </scroller>
       <div v-if="modal === 'silentInfo'" class="btn primary" :class="silentInfoLeft ? 'silentWaiting' : ''" @click="closeSilentInfo"><text class="white">{{ silentInfoLeft ? '我已了解（'+silentInfoLeft+'s）' : '我已了解' }}</text></div>
-      <div v-if="modal === 'sleepInfo'" class="btn primary" :class="sleepInfoLeft ? 'silentWaiting' : ''" @click="closeSleepInfo"><text class="white">{{ sleepInfoLeft ? '我已了解（'+sleepInfoLeft+'s）' : '我已了解' }}</text></div>
+      <div v-if="modal === 'sleepInfo'" class="btn primary" :class="sleepInfoLeft ? 'silentWaiting' : ''" @click="closeSleepInfo"><text class="white">{{ sleepInfoLeft ? '我已知晓（'+sleepInfoLeft+'s）' : '我已知晓' }}</text></div>
+      <div v-if="modal === 'powerKeyChallenge'">
+        <div class="sleepKeyConfirm" :style="{backgroundColor:powerKeyState === 'passed' ? '#ffd54a' : '#b8bec9'}" @click="confirmPowerKey('detected')"><text class="sleepKeyConfirmText">我已知晓风险并验证电源键功能正常</text></div>
+        <div class="sleepKeyFallback" @click="openPowerKeyManual"><text class="sleepKeyWarning">电源键正常但没检测不过？</text></div>
+        <div class="between"><div class="btn half" @click="dismiss"><text class="label">取消</text></div><div class="btn half" @click="retryPowerKey"><text class="label">重新检测</text></div></div>
+      </div>
+      <div v-if="modal === 'powerKeyManual'" class="between"><div class="btn half" @click="cancelPowerKeyManual"><text class="label">取消</text></div><div class="btn half danger" :class="powerKeyManualLeft ? 'silentWaiting' : ''" @click="confirmPowerKey('manual')"><text class="white">{{ powerKeyManualLeft ? '已确认电源键正常（'+powerKeyManualLeft+'s）' : '已确认电源键正常' }}</text></div></div>
       <div v-if="modal === 'motionMenu'" class="btn" @click="dismiss"><text class="label">返回</text></div>
       <div v-if="modal === 'modelRisk'" class="between">
         <div class="btn half" @click="cancelModelWarning"><text class="label">取消</text></div>

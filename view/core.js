@@ -7,7 +7,7 @@ import enhancementChevronImg from '../../../images/enhancement-chevron.png'
 import { collectInfo, hmacSha256, toHex, utf8, probeFps } from '../../lib/report.js'
 
 const APP_VERSION = '__VERSION__'
-const RELEASE = '2026-12-23'
+const RELEASE = '2026-12-24'
 const LEVELS = [60,48,45,30,20,10]
 const DESKTOP_RELOAD_WARNING = '请不要在单次开机生命周期内频繁使用该功能，若重载桌面超过6次，将会引发词典笔整机重启'
 const HINT = '上传前可补充说明或取消'
@@ -42,7 +42,7 @@ function dataPath() {
 }
 function quote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'" }
 async function save(dir, file, text) {
-    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','sleep_mode','sleep_seen','reset.pending','upload.json'].includes(file)) return false
+    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','sleep_mode','sleep_seen','sleep_key_verified','reset.pending','upload.json'].includes(file)) return false
     const path = dir + '/' + file
     const tmp = path + '.new.' + Date.now()
     return await sh('umask 077; mkdir -p '+dir+' && [ ! -d '+path+' ] && [ ! -L '+path+' ] && (set -C; printf %s ' + quote(text) + ' > ' + tmp + ') && mv -f ' + tmp + ' ' + path + ' && echo SAVED') === 'SAVED'
@@ -82,7 +82,7 @@ const NATIVE_UNSUPPORTED = '当前固件的原生调帧布局尚未验证，已�
 const SILENT_UNSUPPORTED = '未找到已适配且唯一可控的板载扬声器线路，未更改设备音频状态。'
 const SILENT_WARNING = '无声模式会禁用词典笔的板载扬声器：即使误触把音量调高，也不会从扬声器放出声音；蓝牙和有线耳机链路仍按原系统输出，只处理板载扬声器。开启后设置会永久保存，并可随开机保持设置自动恢复。'
 const SLEEP_WARNING = '禁用原厂系统休眠后，将阻止已适配固件的自动降暗、息屏降频、Wi-Fi和蓝牙休眠、系统深睡及休眠后的自动关机策略，让设备持续运行，适合音乐播放、蓝牙耳机和远程协助。该开关启用表示禁用原厂休眠，选择会永久保存并在开机后恢复；关闭后恢复本应用接管前的策略。'
-const SLEEP_WARNING_RED = '持续运行可能增加耗电和发热。请关注电量与设备温度；部分固件尚未经完整验证，正式使用前请确认网络和音频链路正常。'
+const SLEEP_WARNING_RED = '禁用系统休眠后，息屏状态下将会禁用Home键，此为正常现象，不影响使用电源键唤醒屏幕，不影响亮屏下使用Home键，在禁用系统休眠前，请您确认您的设备电源键物理上没有损坏/缺失，否则可能导致无法唤醒屏幕，若您的电源键损坏，一定不要使用该功能！否则可能导致无法唤醒屏幕！'
 const SILENT_WARNING_RED = '仍然存在部分未经测试的设备，在用于正式场景前，强烈建议您确认该功能是否能够正常工作，以免造成不必要的损失'
 let _nativeSafety = {ready:false,allowed:false,blocked:true,cls:'未知',board:'',falconMd5:'',reason:'uninitialized',message:'尚未完成设备与引擎身份检查。'}
 let _nativeEpoch = 0
@@ -156,7 +156,14 @@ async function initNativeSafety(board,dtModel=''){
     if(raw.includes('MODULE=unknown'))return finish(false,true,'unsupported_module')
     const match=/^FALCON=([a-f0-9]{32})\nMODULE=verified$/.exec(raw)
     if(!match)return finish(false,true,'identity_unavailable')
-    return finish(match[1]===expected,match[1]!==expected,match[1]===expected?'validated':'unverified_engine',match[1])
+    if(match[1]===expected)return finish(true,false,'validated',match[1])
+    // Same-board firmware variants can expose a different Falcon build while
+    // retaining a compatible Choreographer layout. Let the shipped native
+    // module perform its read-only structural probe before rejecting it.
+    _nativeSafety={ready:true,allowed:true,blocked:false,cls,board:String(board||''),falconMd5:match[1],reason:'runtime_checking',message:'正在核实原生调帧布局。',override:false}
+    const runtime=probeNativeFps()
+    if(runtime && runtime.ok===true)return finish(true,false,'validated_runtime',match[1])
+    return finish(false,true,'unverified_engine',match[1])
 }
 function fpsctl() {
     if (!_nativeSafety.ready || !_nativeSafety.allowed) return null

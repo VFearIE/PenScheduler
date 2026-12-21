@@ -28,7 +28,7 @@ data[so_speaker]=b
 sos.append(so_speaker)
 assert all(data[k][0]==1 for k in js)
 assist_stage=P(os.environ.get('ASSIST_STAGE','.build/assist'))
-assets=['assist-device','assist-ca.pem','assets/speaker-route','assets/speaker-control.sh','assets/awake-helper']
+assets=['assist-device','assist-ca.pem','assets/speaker-route','assets/speaker-control.sh','assets/awake-helper','assets/power-key-check']
 for name in assets:
     if name.startswith('assets/'):
         src=P(name)
