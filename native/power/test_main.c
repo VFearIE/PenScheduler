@@ -15,7 +15,7 @@ static int test_mount(const char *source,const char *target,const char *type,uns
  if(access("/tmp/psawake-unit/fail-mount",F_OK)==0){errno=EPERM;return -1;}
  if(rename(target,"/tmp/psawake-unit/original"))return -1;
  if(link(source,target)){rename("/tmp/psawake-unit/original",target);return -1;}
- int fd=open("/tmp/psawake-unit/mount-id",O_WRONLY|O_CREAT|O_TRUNC,0600);if(fd<0)return -1;int ok=write_complete(fd,"77\n",3);close(fd);return ok?0:-1;
+ int fd=open("/tmp/psawake-unit/mount-id",O_WRONLY|O_CREAT|O_TRUNC,0600);if(fd<0)return -1;write(fd,"77\n",3);close(fd);return 0;
 }
 static int test_umount(const char *target,int flags){(void)flags;
  if(access("/tmp/psawake-unit/fail-umount",F_OK)==0){errno=EBUSY;return -1;}

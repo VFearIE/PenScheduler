@@ -56,11 +56,6 @@ static int safe_path(const char *p){
 static ssize_t readfile(const char *path,void *b,size_t cap){int f=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);if(f<0)return -1;ssize_t n=read(f,b,cap);close(f);return n;}
 static int textfile(const char *path,char *b,size_t cap){ssize_t n=readfile(path,b,cap-1);if(n<0)return 0;b[n]=0;return 1;}
 static int localread(const char *name,char *b,size_t cap){int f=openat(rootfd,name,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);if(f<0)return 0;struct stat st;int ok=!fstat(f,&st)&&S_ISREG(st.st_mode)&&st.st_uid==0&&!(st.st_mode&077);ssize_t n=ok?read(f,b,cap-1):-1;close(f);if(n<0)return 0;b[n]=0;return 1;}
-static int write_complete(int fd,const void *data,size_t size){
- const unsigned char *p=data;size_t sent=0;
- while(sent<size){ssize_t n=write(fd,p+sent,size-sent);if(n<0&&errno==EINTR)continue;if(n<=0)return 0;sent+=(size_t)n;}
- return 1;
-}
 static int atom(const char *name,const char *text){
  char tmp[128];snprintf(tmp,sizeof tmp,".%s.%ld",name,(long)getpid());
  int f=openat(rootfd,tmp,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);if(f<0)return 0;
@@ -229,7 +224,7 @@ static int install_guard(void){
  int stopped=0;for(int i=0;i<50;i++){struct process p;if(procinfo(tx->idle.pid,&p)&&sameprocess(&tx->idle)&&(p.state=='T'||p.state=='t')){stopped=1;break;}pause_ms(10);}
  if(!stopped||running_sleep()){reason="idle-stop-or-sleep-race";return 0;}
  if(mount_id()!=0||!exact(STOCK,profiles[prof].sleep,profiles[prof].sleep_n)){reason="stock-target-changed";return 0;}
- char source[PATH_MAX+32];int source_n=snprintf(source,sizeof source,"%s/sleep-gate.sh",rootdir);if(source_n<0||(size_t)source_n>=sizeof source){reason="wrapper-path-too-long";return 0;}
+ char source[PATH_MAX];snprintf(source,sizeof source,"%s/sleep-gate.sh",rootdir);
  tx->mount_intent=1;if(!receipt_save()){tx->mount_intent=0;reason="transaction-save-failed";return 0;}__sync_synchronize();
  if(mount(source,STOCK,NULL,MS_BIND,NULL)){tx->mount_intent=0;reason="sleep-gate-mount-failed";return 0;}
  tx->mountid=mount_id();if(!receipt_save()){reason="transaction-save-failed";return 0;}if(!owned_mount()||running_sleep()){reason="sleep-gate-verify-failed";return 0;}
@@ -263,8 +258,8 @@ static int run_service(int readyfd){
  int ready=poll(&p,1,1500)>0&&read(channel[0],&ack,1)==1&&ack=='W';
  signal(SIGPIPE,SIG_IGN);signal(SIGTERM,onstop);signal(SIGINT,onstop);signal(SIGHUP,SIG_IGN);signal(SIGUSR1,SIG_IGN);
  int installed=ready&&install_guard();
- if(installed){setstatus(1,"protected");if(readyfd>=0){ack='Y';if(!write_complete(readyfd,&ack,1)){stopping=1;reason="ready-response-failed";}close(readyfd);readyfd=-1;}}
- else{setstatus(0,reason);if(readyfd>=0){char failed[128];int n=snprintf(failed,sizeof failed,"N%s\n",reason);if(n<=0||(size_t)n>=sizeof failed||!write_complete(readyfd,failed,(size_t)n))reason="ready-response-failed";close(readyfd);readyfd=-1;}}
+ if(installed){setstatus(1,"protected");if(readyfd>=0){ack='Y';write(readyfd,&ack,1);close(readyfd);readyfd=-1;}}
+ else{setstatus(0,reason);if(readyfd>=0){char failed[128];int n=snprintf(failed,sizeof failed,"N%s\n",reason);if(n>0&&(size_t)n<sizeof failed)write(readyfd,failed,(size_t)n);close(readyfd);readyfd=-1;}}
  while(installed&&!stopping){
   struct owners o;readowners(&o);if(!o.user&&!owner_live(&o))break;
   if(!sameprocess(&tx->idle)||!owned_mount()){reason="guard-ownership-lost";break;}

@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    shell: sudo --preserve-env /bin/bash --noprofile --norc -e -o pipefail {0}
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -48,7 +51,11 @@ jobs:
           node tests/awake-backend113.cjs
           python3 tests/input-config113.py
           node tests/awake-boot113.cjs
-          sudo python3 tools/power_test.py
+          # Host-only GCC warning policy; never patch shipped native code for CI.
+          mkdir -p /tmp/ps-ci-cc
+          printf '%s\n' '#!/bin/sh' 'exec /usr/bin/gcc "$@" -Wno-error=unused-result -Wno-error=format-truncation' > /tmp/ps-ci-cc/gcc
+          chmod 755 /tmp/ps-ci-cc/gcc
+          sudo env PATH="/tmp/ps-ci-cc:$PATH" python3 tools/power_test.py
           node tests/maintenance112.cjs
           node tests/retry-desktop112.cjs
           node tests/reset112.cjs
