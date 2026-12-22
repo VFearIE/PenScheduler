@@ -3,11 +3,19 @@ import speakerMutedImg from '../../../images/speaker-muted.png'
 import speakerOpenImg from '../../../images/speaker-open.png'
 import sleepSunOnImg from '../../../images/sleep-moon-on.png'
 import sleepSunOffImg from '../../../images/sleep-moon-off.png'
+import penTipOffImg from '../../../images/pen-tip-off.png'
+import penTipOnImg from '../../../images/pen-tip-on.png'
 import enhancementChevronImg from '../../../images/enhancement-chevron.png'
+import statusSpeakerOffImg from '../../../images/status-speaker-off.png'
+import statusSpeakerOnImg from '../../../images/status-speaker-on.png'
+import statusSleepOffImg from '../../../images/status-sleep-off.png'
+import statusSleepOnImg from '../../../images/status-sleep-on.png'
+import statusTipOffImg from '../../../images/status-tip-off.png'
+import statusTipOnImg from '../../../images/status-tip-on.png'
 import { collectInfo, hmacSha256, toHex, utf8, probeFps } from '../../lib/report.js'
 
 const APP_VERSION = '__VERSION__'
-const RELEASE = '2026-12-24'
+const RELEASE = '2026-12-25'
 const LEVELS = [60,48,45,30,20,10]
 const DESKTOP_RELOAD_WARNING = '请不要在单次开机生命周期内频繁使用该功能，若重载桌面超过6次，将会引发词典笔整机重启'
 const HINT = '上传前可补充说明或取消'
@@ -42,7 +50,7 @@ function dataPath() {
 }
 function quote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'" }
 async function save(dir, file, text) {
-    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','sleep_mode','sleep_seen','sleep_key_verified','reset.pending','upload.json'].includes(file)) return false
+    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','sleep_mode','sleep_seen','sleep_key_verified','pen_tip_mode','pen_tip_seen','reset.pending','upload.json'].includes(file)) return false
     const path = dir + '/' + file
     const tmp = path + '.new.' + Date.now()
     return await sh('umask 077; mkdir -p '+dir+' && [ ! -d '+path+' ] && [ ! -L '+path+' ] && (set -C; printf %s ' + quote(text) + ' > ' + tmp + ') && mv -f ' + tmp + ' ' + path + ' && echo SAVED') === 'SAVED'

@@ -4,8 +4,17 @@
     <div class="row" :style="{display:headerBrandVisible?'flex':'none'}"><div class="brand"><div class="stroke short"></div><div class="stroke tall"></div><div class="stroke mid"></div></div><text class="name">笔上调度</text></div>
     <text v-if="sw > 760" class="hint">{{ isPortraitV ? '上下滑动浏览' : '左右滑动浏览' }}</text>
     <div class="headerStatus" :style="headerStatusStyle">
-      <div class="row headerStateRow"><text class="readout silentReadout" :style="headerReadoutStyle">无声模式:{{ silentReadout }}</text><div class="divider" :style="headerDividerStyle"></div><text class="readout sleepReadout" :style="headerReadoutStyle">系统休眠:{{ sleepReadout }}</text></div>
-      <div class="row headerMeta" :style="headerMetaStyle"><text class="readout" :style="headerReadoutStyle">{{ sw > 375 ? '帧率档位  ' : '' }}{{ selectedFps || fps }} FPS</text><div class="divider" :style="headerDividerStyle"></div><div class="battery"><div class="fill" :style="chargeStyle"></div></div><text class="readout" :style="headerReadoutStyle"> {{ battery.capacity }}%</text></div>
+      <div class="row statusIcons">
+        <div class="statusIconGroup">
+          <div class="statusIconWrap statusIconWrapFirst" :style="headerStatusIconStyle"><image class="statusIcon" :src="silent ? statusSpeakerOn : statusSpeakerOff"></image><div v-if="silent" class="statusIconSlash"></div></div>
+          <div class="statusIconWrap" :style="headerStatusIconStyle"><image class="statusIcon" :src="sleepEnabled ? statusSleepOn : statusSleepOff"></image><div v-if="sleepEnabled" class="statusIconSlash"></div></div>
+          <div class="statusIconWrap" :style="headerStatusIconStyle"><image class="statusIcon" :src="penTipEnabled ? statusTipOn : statusTipOff"></image></div>
+        </div>
+        <div class="headerFps" :style="headerFpsStyle"><text class="headerFpsText">{{ selectedFps || fps }}FPS</text></div>
+        <div class="headerDivider"></div>
+        <div class="battery" :style="headerBatteryStyle"><div class="fill" :style="chargeStyle"></div></div><text class="readout" :style="headerReadoutStyle">{{ battery.capacity }}%</text>
+        <text class="readout headerClock" :style="headerReadoutStyle">{{ clockText }}</text>
+      </div>
     </div>
   </div>
   <scroller class="rail" :style="railStyle" :scroll-direction="isPortraitV ? 'vertical' : 'horizontal'" :scrollable="!modal" show-scrollbar="false">
@@ -60,6 +69,15 @@
               <text class="sleepSwitchText" :class="sleepEnabled ? 'sleepSwitchTextOn' : ''">{{ busy === 'sleep' ? '处理中' : sleepState === '已启用' ? '禁用' : sleepState === '已关闭' ? '原厂' : sleepState }}</text>
             </div>
             <text class="silentInfoLink" @click="enhancementExpanded && showSleepInfo()">ⓘ 系统休眠？</text>
+          </div>
+          <div class="card hero sleepCard enhancementFeature" :style="enhancementFeatureStyle(2)">
+            <text class="caption sky">智能笔头</text>
+            <div class="silentVisual" :style="silentIconStyle"><image class="speakerImage" :src="penTipEnabled ? penTipOn : penTipOff"></image></div>
+            <div class="sleepSwitch" :class="penTipEnabled ? 'sleepSwitchOn' : ''" @click="enhancementExpanded && togglePenTip()">
+              <div class="sleepSwitchKnob" :class="penTipEnabled ? 'sleepSwitchKnobOn' : ''"></div>
+              <text class="sleepSwitchText" :class="penTipEnabled ? 'sleepSwitchTextOn' : ''">{{ busy === 'penTip' ? '处理中' : penTipEnabled ? '启用' : penTipAvailable ? '关闭' : '待确认' }}</text>
+            </div>
+            <text class="silentInfoLink" @click="enhancementExpanded && showPenTipInfo(false)">ⓘ 智能笔头？</text>
           </div>
         </div>
       </div>
@@ -225,6 +243,7 @@
         <div v-if="modal === 'silentInfo'"><text class="desc">{{ silentDescription }}</text><text class="silentWarning">{{ silentWarning }}</text></div>
         <div v-if="modal === 'sleepInfo'"><text class="desc">{{ sleepDescription }}</text><text class="silentWarning" :style="sleepWarningStyle">{{ sleepWarning }}</text></div>
         <div v-if="modal === 'powerKeyChallenge'"><text class="desc">请短按一次设备电源键。如果屏幕关闭，请再次按电源键唤醒，返回后完成确认。请勿长按。</text><text class="desc">{{ powerKeySaveError ? '确认记录未保存，请再次点击确认重试。' : powerKeyState === 'passed' ? '已检测到电源键按下和松开，请确认下方风险。' : powerKeyState === 'waiting' ? '正在监听电源键…' : powerKeyState === 'starting' ? '正在准备检测，请稍候…' : powerKeyState === 'save-error' ? '确认记录未保存，请重试。' : '未能完成自动检测，可重试或使用下方人工确认。' }}</text></div>
+        <div v-if="modal === 'penTipInfo'"><text class="desc">息屏时自动禁用笔头压感，避免口袋误触跳转查词并中断音乐播放；亮屏后自动恢复，亮屏查词不受影响。启用后自动保存并在开机后恢复。</text></div>
         <div v-if="modal === 'powerKeyManual'"><text class="sleepKeyWarning">检测不到可能是APP兼容性问题，选择此选项，请您务必确认电源键是否能够正常工作，否则禁用系统休眠后将有可能无法唤醒屏幕，请您确认正常</text></div>
         <div v-if="modal === 'modelRisk'">
           <text class="riskPair">自动识别：{{ autoClass === '未知' ? '未知' : autoClass+' 类' }}　手动选择：{{ pendingModel }} 类</text>
@@ -263,6 +282,7 @@
       </scroller>
       <div v-if="modal === 'silentInfo'" class="btn primary" :class="silentInfoLeft ? 'silentWaiting' : ''" @click="closeSilentInfo"><text class="white">{{ silentInfoLeft ? '我已了解（'+silentInfoLeft+'s）' : '我已了解' }}</text></div>
       <div v-if="modal === 'sleepInfo'" class="btn primary" :class="sleepInfoLeft ? 'silentWaiting' : ''" @click="closeSleepInfo"><text class="white">{{ sleepInfoLeft ? '我已知晓（'+sleepInfoLeft+'s）' : '我已知晓' }}</text></div>
+      <div v-if="modal === 'penTipInfo'" class="btn primary" :class="penTipInfoLeft ? 'silentWaiting' : ''" @click="closePenTipInfo"><text class="white">{{ penTipInfoLeft ? '我已知晓（'+penTipInfoLeft+'s）' : '我已知晓' }}</text></div>
       <div v-if="modal === 'powerKeyChallenge'">
         <div class="sleepKeyConfirm" :style="{backgroundColor:powerKeyState === 'passed' ? '#ffd54a' : '#b8bec9'}" @click="confirmPowerKey('detected')"><text class="sleepKeyConfirmText">我已知晓风险并验证电源键功能正常</text></div>
         <div class="sleepKeyFallback" @click="openPowerKeyManual"><text class="sleepKeyWarning">电源键正常但没检测不过？</text></div>

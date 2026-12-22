@@ -15,6 +15,8 @@ export default {
             enhancementExpanded:false, enhancementAnimation:'idle', enhancementVisible:0,
             sleepEnabled:false,sleepState:'读取中',sleepAvailable:false,sleepSeen:false,sleepInfoLeft:3,sleepNativeStatus:null,
             sleepKeyVerified:false,sleepInfoFirst:false,powerKeyState:'idle',powerKeyToken:'',powerKeyBusy:false,powerKeySaveError:false,powerKeyManualLeft:5,
+            penTipEnabled:false,penTipState:'已关闭',penTipAvailable:false,penTipSeen:false,penTipInfoLeft:3,penTipOn:penTipOnImg,penTipOff:penTipOffImg,
+            statusSpeakerOff:statusSpeakerOffImg,statusSpeakerOn:statusSpeakerOnImg,statusSleepOff:statusSleepOffImg,statusSleepOn:statusSleepOnImg,statusTipOff:statusTipOffImg,statusTipOn:statusTipOnImg,
             options:[LEVELS.slice(0,3),LEVELS.slice(3)], fps:30, fallback:30,
             silent:false,silentSeen:false,silentAvailable:false,silentState:'读取中',silentInfoLeft:3,speakerMuted:speakerMutedImg,speakerOpen:speakerOpenImg,sleepSunOn:sleepSunOnImg,sleepSunOff:sleepSunOffImg,enhancementChevron:enhancementChevronImg,
             pendingFps:0, selectedFps:0, pickRevision:0, appliedFps:0, savedFps:0, retired:'', hasHook:false,
@@ -42,8 +44,11 @@ export default {
         headerBrandVisible(){return this.sw>=480},
         headerReadoutStyle(){return {fontSize:px(this.sw<320?10:12)}},
         headerDividerStyle(){return {marginLeft:px(this.sw<320?4:7),marginRight:px(this.sw<320?4:7)}},
-        headerStatusStyle(){return {flexDirection:this.statusBarStacked?'column':'row',alignItems:'flex-end',justifyContent:'center'}},
-        headerMetaStyle(){return {marginTop:this.statusBarStacked?'3px':'0px',marginLeft:this.statusBarStacked?'0px':'14px'}},
+        headerStatusStyle(){return {flexDirection:'row',alignItems:'center',justifyContent:'flex-end'}},
+        headerMetaStyle(){return {marginLeft:this.statusBarStacked?'6px':'12px'}},
+        headerStatusIconStyle(){return {width:px(this.sw<650?16:18),height:px(this.sw<650?16:18),marginLeft:px(this.sw<650?6:10),position:'relative'}},
+        headerFpsStyle(){return {height:px(this.sw<650?22:25),lineHeight:px(this.sw<650?18:21),fontSize:px(this.sw<650?11:12),marginLeft:px(this.sw<650?9:13),paddingLeft:px(this.sw<650?7:9),paddingRight:px(this.sw<650?7:9)}},
+        clockText(){const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')},
 
         silentDescription(){return SILENT_WARNING},
         silentWarning(){return SILENT_WARNING_RED},
@@ -80,7 +85,7 @@ export default {
             return {left:px(cx-edge/2),top:px(cy-edge/2),width:px(edge),height:px(edge)}
         },
         enhancementChevronStyle(){return {transform:'rotate('+((this.isPortraitV?90:0)-(this.enhancementExpanded?180:0))+'deg)',transformOrigin:'50% 50%'}},
-        enhancementFeatures(){return [{id:'silent',title:'无声模式'},{id:'sleep',title:'系统休眠'}]},
+        enhancementFeatures(){return [{id:'silent',title:'无声模式'},{id:'sleep',title:'系统休眠'},{id:'penTip',title:'智能笔头'}]},
         enhancementFeatureCount(){return this.enhancementFeatures.length},
         enhancementEntryStyle(){
             const d=this.enhancementDimension
@@ -130,7 +135,7 @@ export default {
         stripStyle(){return {flexDirection:this.isPortraitV?'column':'row'}},
         tapSize(){return {height:px(this.isPortraitV || this.sh>=280 ? 40 : 33)}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
-        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='sleepInfo'||this.modal==='powerKeyChallenge'||this.modal==='powerKeyManual'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
+        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='penTipInfo'||this.modal==='sleepInfo'||this.modal==='powerKeyChallenge'||this.modal==='powerKeyManual'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
             if(this.modal==='rebootChoice')return {height:px(Math.max(144,Math.min(860,this.sh-112)))}
@@ -138,7 +143,7 @@ export default {
             if(this.modal==='motionMenu')return {height:px(98)}
             if(this.modal==='model')return {height:px(Math.min(this.sw<440?336:208,this.sh-74))}
             if(this.modal==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
-            if(this.modal==='silentInfo')return {height:px(Math.min(190,Math.max(110,this.sh-152)))}
+            if(this.modal==='silentInfo'||this.modal==='penTipInfo')return {height:px(Math.min(190,Math.max(110,this.sh-152)))}
             if(this.modal==='powerKeyChallenge'||this.modal==='powerKeyManual')return {height:px(Math.max(46,Math.min(240,this.sh-198)))}
             if(this.modal==='sleepInfo')return {height:px(Math.min(220,Math.max(125,this.sh-152)))}
             if(this.modal==='result')return {height:px(Math.min(96,Math.max(55,this.sh-158)))}
@@ -545,6 +550,32 @@ echo READY`
                 this.event('setting.change',{setting:'sleep_mode',before:!next,after:next,ok:true})
             })
         },
+        async showPenTipInfo(first=false){
+            if(!this.available())return
+            this.penTipInfoFirst=first===true;this.penTipInfoLeft=3;this._penTipInfoDue=Date.now()+3000
+            this.show('penTipInfo','智能笔头')
+            const tick=()=>{if(this.modal!=='penTipInfo')return;this.penTipInfoLeft=Math.max(0,Math.ceil((this._penTipInfoDue-Date.now())/1000));if(this.penTipInfoLeft)this.later('penTipInfoTimer',tick,100)}
+            this.later('penTipInfoTimer',tick,100)
+        },
+        async closePenTipInfo(){
+            if(this.modal!=='penTipInfo'||this.busy||this.dead||!this.visible)return
+            if(Date.now()<this._penTipInfoDue)return
+            if(!await save(this.dir,'pen_tip_seen','1')){this.info('阅读记录未保存','请检查应用数据目录后重试。');return}
+            this.penTipSeen=true;this.dismiss()
+        },
+        async readPenTip(){
+            this.penTipSeen=(await load(this.dir,'pen_tip_seen'))==='1'
+            if(!this.dir||this.resetBlocked){this.penTipAvailable=false;this.penTipState='待还原';return}
+            const r=await penTipRun(this.dir,'status')
+            this.penTipAvailable=r.ok&&r.available===true;this.penTipEnabled=!!r.enabled
+            this.penTipState=!r.ok?'读取失败':r.enabled?'已启用':r.available?'已关闭':'暂不支持'
+        },
+        async togglePenTip(){
+            if(this.resetBlocked||!this.available()||!this.enhancementExpanded)return
+            const next=!this.penTipEnabled
+            if(next&&!this.penTipSeen){await this.showPenTipInfo(true);return}
+            await this.run('penTip',async()=>{if(!await updatePenTipState(this,next))await this.readPenTip()})
+        },
         async readEnhancementSleep(){
             if(typeof this.readSleep==='function'){
                 try{await this.readSleep()}catch(_){this.sleepAvailable=false;this.sleepState='读取失败'}
@@ -579,6 +610,7 @@ echo READY`
             const kb=await logKB();this.logSizeText=kb===null?'–':sizeText(kb)
             await this.readSilent()
             await this.readEnhancementSleep()
+            await this.readPenTip()
             await this.readStartup()
             const native=nativeClass(modelClass(this))?probeNativeFps():null
             const actual=native && LEVELS.includes(native.fps)?native.fps:0
@@ -667,6 +699,12 @@ echo READY`
             if(!nativeSafety().blocked && this.extreme && !this.gpuMax)this.gpuMax=await gpuCeiling(this.dir)
             this.persistent=!!s && s.active && (modelClass(this)!=='D'||this.silent)
             this.hasHook=!!s && s.match==='1/1'
+            if(s&&!this.resetBlocked&&!this._penTipBootReconciled&&typeof syncPenTipBoot==='function'){
+                if(!await syncPenTipBoot(this.dir,s.active&&(await load(this.dir,'pen_tip_mode'))==='1')){
+                    this.persistNote='智能笔头开机入口未同步，请刷新重试';return
+                }
+                this._penTipBootReconciled=true
+            }
             this.event('startup.inspect',{hook:this.hasHook,enabled:this.persistent,stage:'hook',ok:!!s})
             this.persistState=modelClass(this)==='D'&&!this.silent?'暂不支持':!s?'未知':this.persistent?(this.hasHook?'已开启':'本次开启'):'已关闭'
             this.persistNote=nativeSafety().blocked&&this.silent?'开机仅恢复无声模式；帧率暂不支持':modelClass(this)==='D'?D_CLASS_DESCRIPTION:!s?'无法核实开机入口':!this.persistent?'开机不应用，保留已选设置':!this.hasHook?'缺少开机入口，请刷新':modelClass(this)==='C'?'开机恢复时会短暂显示恢复页':this.silent?'开机恢复帧率及无声模式':this.extreme?'开机恢复帧率和极致模式':'开机恢复已保存的设置'
@@ -678,11 +716,25 @@ echo READY`
             if(next && !this.silent && (nativeSafety().blocked || (nativeClass(modelClass(this)) && !nativeSafety().allowed))){this.info('当前固件暂不可调帧',nativeFailureMessage());return}
             if(next && this.retired){this.info('已停止适配',this.retired+' 不支持无感调帧。');return}
             if(next && !this.silent && modelClass(this)==='C' && this.autoClass!=='C' && !nativeSafety().override){this.info('无法注册开机恢复','当前固件不支持此恢复方式，手动切档仍可使用。');return}
-            const ok=await setStartup(this.dir,next,this.fps,modelClass(this))
+            this.stage='8%'
+            this.show('wait',next?'正在设置开启':'正在设置关闭',next?'正在开启开机自动应用，请稍候…':'正在关闭开机自动应用，请稍候…')
+            this._persistProgress=(this._persistProgress||0)+1
+            const progress=this._persistProgress
+            const pulse=()=>{
+                if(this.dead||this._persistProgress!==progress||this.busy!=='hold'||this.modal!=='wait')return
+                this.stage=Math.min(92,parseFloat(this.stage||'8')+Math.max(1,(94-parseFloat(this.stage||'8'))/7))+'%'
+                this.later('persistProgress',pulse,180)
+            }
+            this.later('persistProgress',pulse,180)
+            let ok=false
+            try{ok=await setStartup(this.dir,next,this.fps,modelClass(this))}
+            finally{this._persistProgress++;if(this._jobs)clearTimeout(this._jobs.persistProgress)}
             this.event('startup.change',{enabled:next,model:modelClass(this),fps:this.fps,stage:'persist',ok})
             if(this._journal)await this._journal.flush()
-            if(this.dead||!this.visible)return
+            if(this.dead)return
             if(ok && next){this.savedFps=this.fps;this.appliedFps=this.fps}
             await this.readStartup()
-            if(!ok || this.persistent!==next) this.info('设置未完成','请检查帧率接口和应用私有目录状态。')
+            if(!this.visible){if(this.modal==='wait')this.dismiss();return}
+            if(!ok || this.persistent!==next)this.info('设置未完成','请检查帧率接口和应用私有目录状态。')
+            else if(this.modal==='wait'){this.stage='100%';this.dismiss()}
         })},

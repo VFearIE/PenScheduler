@@ -36,9 +36,9 @@ if [ -x "$b" ] && [ -f "$b" ]; then echo on; else echo off; fi`)
 }
 // Insert immediately after the shebang, before any early exit. Keep non-owned lines byte-for-byte.
 async function editHook(hook,dir,on,removeExact=false,kind='boot'){
-    if(!HOOKS.includes(hook)||!dir||!['boot','awake'].includes(kind))return false
-    const tag=kind==='awake'?'# [笔上调度 系统休眠]':TAG
-    const line=kind==='awake'?'[ -x '+dir+'/awake-boot.sh ] && '+dir+'/awake-boot.sh &':launchLine(dir)
+    if(!HOOKS.includes(hook)||!dir||!['boot','awake','penTip'].includes(kind))return false
+    const tag=kind==='penTip'?'# [笔上调度 智能笔头]':kind==='awake'?'# [笔上调度 系统休眠]':TAG
+    const line=kind==='penTip'?'[ -x '+dir+'/pen-tip-boot.sh ] && '+dir+'/pen-tip-boot.sh &':kind==='awake'?'[ -x '+dir+'/awake-boot.sh ] && '+dir+'/awake-boot.sh &':launchLine(dir)
     const cmd=`p=${quote(hook)}; tag=${quote(tag)}; line=${quote(line)}; on=${on?1:0}; remove_exact=${removeExact?1:0}
 if [ "$on" = 1 ]; then mkdir -p "\${p%/*}" || exit 1
 elif [ ! -e "$p" ] && [ ! -L "$p" ]; then echo OK; exit 0; fi
@@ -367,7 +367,8 @@ async function setStartup(dir,on,fps,cls='A'){
         // The switch controls boot replay only. The active session keeps its settings.
         const removed=state.reuse||state.match==='absent'||state.match==='0/0'||await editHook(state.hook,dir,false)
         const cleared=cls!=='B'|| await clearCfgMount(dir)
-        return stopped && removed && cleared
+        const tipCleared=typeof syncPenTipBoot!=='function'||await syncPenTipBoot(dir,false)
+        return stopped && removed && cleared && tipCleared
     }
     if(nativeSafety().blocked && await load(dir,'silent_mode')==='1')cls='S'
     if(await load(dir,'reset.pending'))return false
@@ -380,7 +381,10 @@ async function setStartup(dir,on,fps,cls='A'){
     const installed=state.active ? await migrateHold(dir,cls) : await installHold(dir,false,cls)
     if(installed && await startHold(dir,true,cls) && (state.match==='1/1'||await editHook(state.hook,dir,true))){
         const confirmed=await startup(dir)
-        if(confirmed && confirmed.match==='1/1' && confirmed.active){if(cls!=='S')await smoothPolicy(dir,fps,cls);return true}
+        if(confirmed && confirmed.match==='1/1' && confirmed.active){
+            if(typeof syncPenTipBoot==='function'&&!await syncPenTipBoot(dir,await load(dir,'pen_tip_mode')==='1'))return false
+            if(cls!=='S')await smoothPolicy(dir,fps,cls);return true
+        }
     }
     if(!state.active){
         if(installed)await disableHold(dir)

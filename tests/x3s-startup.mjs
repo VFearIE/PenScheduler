@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 const read=p=>fs.readFileSync(p,'utf8')
-const src=['core','journal','assist','startup','speaker','awake','reset','desktop','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n')
+const src=['core','journal','assist','startup','speaker','awake','pen-tip','reset','desktop','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n')
  .replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=')
  .replace('/*HOLD_SOURCE*/null',JSON.stringify(read('view/hold.sh')))
  .replace('/*SMOOTH_SOURCE*/null',JSON.stringify(read('view/smooth.sh')))
@@ -11,7 +11,7 @@ const dir='/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data'
 function harness(records,{active=false,allowNative=false,failSave=''}={}){
  const commands=[],loads=[],mutations=[],writes=[],native={probe:0,set:[]},checks={count:0,collect:0}
  let fps=30
- const env={console,setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',UPLOAD_SECRET:'test',utf8:String,toHex:String,hmacSha256:()=>'',
+ const env={console,setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',UPLOAD_SECRET:'test',utf8:String,toHex:String,hmacSha256:()=>'',
   collectInfo:async()=>{checks.collect++;return {app:{},engine:{},fps:{}}},
   probeFps:async(_sh,set)=>{
    checks.count++

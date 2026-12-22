@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const read = p => fs.readFileSync(p, 'utf8')
-const src = ['core', 'journal', 'startup', 'speaker', 'awake', 'reset', 'desktop', 'page', 'actions', 'network', 'lifecycle']
+const src = ['core', 'journal', 'startup', 'speaker', 'awake', 'pen-tip', 'reset', 'desktop', 'page', 'actions', 'network', 'lifecycle']
   .map(n => read(`view/${n}.js`))
   .join('\n')
   .replace(/^import .+$/gm, '')
@@ -51,7 +51,7 @@ async function testX6ProFallback() {
 
   const env = {
     setTimeout, clearTimeout, setInterval, clearInterval, console,
-    aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'', UPLOAD_SECRET: 'test',
+    aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'', UPLOAD_SECRET: 'test',
     utf8: String, toHex: String, hmacSha256: () => '',
     collectInfo: async () => ({ app: {}, fps: {}, engine: {}, hardware: { board: 'RK3562_Melon_V0' } }),
     probeFps: async (sh, set) => {

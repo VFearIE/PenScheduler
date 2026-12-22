@@ -1,4 +1,4 @@
-const RESET_OWNED_FILES=['target_fps','extreme_mode','silent_mode','sleep_mode','awake-boot.sh','gpu_session','hold.status','smooth.state','resume.pending','resume.ok','cfg.json','gpu.baseline','boot.sh','boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh','smooth.sh.disabled','smooth.disabled']
+const RESET_OWNED_FILES=['pen_tip_mode','pen-tip-boot.sh','target_fps','extreme_mode','silent_mode','sleep_mode','awake-boot.sh','gpu_session','hold.status','smooth.state','resume.pending','resume.ok','cfg.json','gpu.baseline','boot.sh','boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh','smooth.sh.disabled','smooth.disabled']
 async function resetStopHelpers(dir){
     for(const name of ['boot','smooth']){
         const text=await load(dir,name+'.sh')
@@ -78,7 +78,7 @@ async function resetHooks(dir){
     for(const hook of HOOKS){
         const present=await sh('if [ -e '+quote(hook)+' ] || [ -L '+quote(hook)+' ]; then echo YES; else echo NO; fi')
         if(present==='NO')continue
-        if(present!=='YES'||!await editHook(hook,dir,false,true)||!await editHook(hook,dir,false,true,'awake'))return false
+        if(present!=='YES'||!await editHook(hook,dir,false,true)||!await editHook(hook,dir,false,true,'awake')||!await editHook(hook,dir,false,true,'penTip'))return false
     }
     return true
 }
@@ -133,6 +133,7 @@ async function resetAudio(dir){
 }
 async function resetCleanup(dir){
     if(!await resetPowerKey(dir))return false
+    if(!await resetPenTip(dir))return false
     for(const file of ['boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh.disabled','smooth.disabled']){
         const text=await load(dir,file)
         if(!text)continue
@@ -148,7 +149,7 @@ for lock in hold.lock smooth.lock; do
 done
 rm -f ${files} || exit 1
 [ ! -L assets ] || exit 1
-for f in assets/speaker-control.sh assets/speaker-route assets/awake-helper assets/power-key-check; do
+for f in assets/speaker-control.sh assets/speaker-route assets/awake-helper assets/power-key-check assets/pen-tip-guard; do
     [ ! -L "$f" ] && [ ! -d "$f" ] || exit 1
     rm -f "$f" || exit 1
 done
@@ -187,6 +188,15 @@ async function completeReset(page){
     page.resetBlocked=false;page.persistent=false;page.hasHook=false;page.extreme=false;page.sleepEnabled=false;page.sleepState='已关闭';page.silent=false;page.silentState='已关闭';page.fps=30;page.savedFps=0;page.appliedFps=30
     page.persistState='已关闭';page.persistNote='系统调整已解除，可安全停用或卸载APP'
     return {ok:true,done}
+}
+
+async function resetPenTip(dir){
+    if(!dir)return false
+    const exists=await sh('if [ -f '+quote(dir+'/assets/pen-tip-guard')+' ]; then echo PRESENT; else echo ABSENT; fi')
+    if(exists==='ABSENT')return true
+    if(exists!=='PRESENT')return false
+    const r=await penTipRun(dir,'disable')
+    return r.ok&&!r.enabled&&!r.protected
 }
 
 async function resetPowerKey(dir){

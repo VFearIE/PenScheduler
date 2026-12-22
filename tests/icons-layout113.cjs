@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
-const src=(fs.readFileSync('view/page.js','utf8').split('    methods:{')[0]+'    methods:{}\n}').replace(/^export default/m,'this.root=');const e={APP_VERSION:'1.1.3',RELEASE:'2026-12-23',aboutIconImg:'',speakerOpenImg:'',speakerMutedImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',LEVELS:[60,48,45,30,20,10],MODES:[],HINT:'',readings:()=>({b:{}})};vm.runInNewContext(src,e);
+const src=(fs.readFileSync('view/page.js','utf8').split('    methods:{')[0]+'    methods:{}\n}').replace(/^export default/m,'this.root=');const e={APP_VERSION:'1.1.3',RELEASE:'2026-12-23',aboutIconImg:'',speakerOpenImg:'',speakerMutedImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',LEVELS:[60,48,45,30,20,10],MODES:[],HINT:'',readings:()=>({b:{}})};vm.runInNewContext(src,e);
 for(const [w,h,portrait] of [[936,280,false],[960,266,false],[800,254,false],[568,1210,true],[720,1328,true],[960,266,true]]){
  const p=Object.assign(e.root.data(),{sw:w,sh:h,isPortraitV:portrait});for(const[k,f]of Object.entries(e.root.computed))Object.defineProperty(p,k,{get:f});
  const d=p.enhancementDimension,b=p.enhancementEntryBodyStyle,t=p.enhancementTitleStyle,a=p.enhancementArrowAnchorStyle;
