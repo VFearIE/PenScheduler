@@ -273,6 +273,7 @@ export async function collectInfo(read,active=()=>true,deadline=Date.now()+20000
     const runtime=options.runtime?await collectRuntimeInfo(read,options.dir||'',active,Math.min(2500,Math.max(0,until-Date.now()))):null
     const info=await overview(cmd=>active()?read(cmd):'',until)
     if(runtime)info.runtime=runtime
+    if(options.enhancementAdaptation===true)info.enhancements=await collectEnhancementInfo(read,options.dir||'',active,Math.min(2500,Math.max(0,until-Date.now())),options.enhancementSnapshot)
     if(options.audioAdaptation===true)info.audio=await collectAudioInfo(read,options.dir||'',active,Math.min(2000,Math.max(0,until-Date.now())),{uiSnapshot:options.uiSnapshot})
     const diag=info.diagnostics
     diag.profile='detailed-v2';diag.timeouts=[];diag.failed=[]
@@ -1152,4 +1153,135 @@ export async function collectAudioInfo(read,dir='',active=()=>true,budget=2000,o
     }catch(e){audioReject(out,e&&e.message==='timeout'?'timeout':'collector_unavailable')}
     finally{out.duration_ms=Math.max(0,Date.now()-started);audioFinish(out)}
     return out
+}
+
+// Upload-only system enhancement diagnostics. Never prepares helpers or changes a setting.
+const ENHANCEMENT_LIMITS={budget_ms:2500,command_seconds:2,raw_bytes:49152,json_bytes:65536,nodes:24,script_bytes:32768}
+export function enhancementDiagnosticsCommand(dir=''){
+ const valid=runtimeDir(dir),q=s=>"'"+s.replace(/'/g,"'\\''")+"'"
+ const app=valid?`D=${q(dir)}
+for n in sleep_mode sleep_seen pen_tip_mode pen_tip_seen; do
+ [ -f "$D/$n" ] && [ ! -L "$D/$n" ] || continue
+ v=$(head -c 8 "$D/$n");case "$v" in 0|1) echo "$n=$v";;esac
+done
+for n in awake-boot.sh pen-tip-boot.sh; do
+ if [ -L "$D/$n" ];then echo "$n=symlink";elif [ -x "$D/$n" ];then echo "$n=executable";elif [ -f "$D/$n" ];then echo "$n=non-executable";else echo "$n=missing";fi
+done
+for n in power/service.status power/cleanup.receipt power/user.intent pen-tip/guard.receipt awake-boot.log; do
+ echo "@RECEIPT=$n"
+ [ ! -L "$D/$n" ] && [ -f "$D/$n" ] && head -c 2048 "$D/$n" 2>/dev/null
+ echo
+done`:''
+ const script=`echo ENHANCEMENT115=1
+echo @GROUP=identity
+get_pcba_version 2>/dev/null
+uname -r
+cat /proc/device-tree/compatible 2>/dev/null | tr '\\000' ' '; echo
+echo @GROUP=app
+${app}
+echo @GROUP=screen
+for f in /tmp/.screen_state /tmp/.weston_drm.conf /tmp/screen_status /sys/class/backlight/backlight/bl_power /sys/class/backlight/backlight/brightness /sys/class/backlight/backlight/actual_brightness /sys/kernel/gsensor/wake_enable /sys/kernel/gsensor/report_active; do
+ echo PATH=$f
+ head -c 96 "$f" 2>/dev/null;echo
+done
+echo @GROUP=input
+head -c 12288 /proc/bus/input/devices 2>/dev/null
+for p in $(pidof input-event-daemon 2>/dev/null);do
+ echo DAEMON=$p
+ head -c 1024 /proc/$p/stat 2>/dev/null;echo
+ readlink /proc/$p/exe 2>/dev/null
+ for f in /proc/$p/fd/*;do t=$(readlink "$f");case "$t" in /dev/input/*|/tmp/.screen_state) echo FD=$t;;esac;done
+done
+echo @GROUP=mounts
+if [ -r /proc/self/mountinfo ];then
+ while IFS= read -r row;do case "$row" in *' /usr/bin/system_sleep_wakeup '*|*' /etc/input-event-daemon.conf '*) echo "$row";;esac;done < /proc/self/mountinfo
+fi
+for n in sleep config handler;do
+ case "$n" in sleep) f=/usr/bin/system_sleep_wakeup;;config) f=/etc/input-event-daemon.conf;;handler) f=/usr/bin/input-event-handle;;esac
+ echo @SCRIPT=$n
+ if [ -f "$f" ];then wc -c < "$f";sha256sum "$f" 2>/dev/null;head -c ${ENHANCEMENT_LIMITS.script_bytes} "$f" 2>/dev/null;echo;else echo MISSING=1;fi
+done
+for group in awake-status awake-probe tip-status tip-probe; do
+ echo "@GROUP=$group"
+ case "$group" in awake-*) helper=awake-helper;root=power;;tip-*) helper=pen-tip-guard;root=pen-tip;;esac
+ case "$group" in *status) action=status;;*) action=probe;;esac
+ if [ -x "$D/assets/$helper" ] && [ ! -L "$D/assets/$helper" ] && [ -d "$D/$root" ] && [ ! -L "$D/$root" ]; then
+  timeout 1 "$D/assets/$helper" "$action" "$D/$root" 2>/dev/null
+  echo HELPER_RC=$?
+ else echo HELPER_MISSING=1;fi
+done
+
+echo ENHANCEMENT115_END=1`
+ return 'if command -v timeout >/dev/null 2>&1; then timeout '+ENHANCEMENT_LIMITS.command_seconds+' sh -c '+q(script)+' 2>/dev/null | head -c '+ENHANCEMENT_LIMITS.raw_bytes+'; else echo ENHANCEMENT115_NO_TIMEOUT=1; fi'
+}
+function enhancementEmpty(){return {schema_version:1,read_only:true,complete:false,limits:{...ENHANCEMENT_LIMITS},missing:[],identity:[],settings:{},boot:{},native:{},receipts:{},screen:{},input:{nodes:[],daemons:[]},mounts:[],scripts:{},ui_snapshot:null}}
+function enhancementSafeText(s,n=512){return technical(s,n)}
+function enhancementReason(out,r){if(!out.missing.includes(r))out.missing.push(r)}
+export function parseEnhancementDiagnostics(raw,snapshot){
+ const out=enhancementEmpty();let group='',node=null,daemon=null,screenPath='',nativeText=[]
+ function flush(){
+  if(['awake-status','awake-probe','tip-status','tip-probe'].includes(group)){
+   const item={available:!nativeText.includes('HELPER_MISSING=1'),result:null,exit_code:null}
+   for(const line of nativeText){
+    if(/^HELPER_RC=\d+$/.test(line))item.exit_code=Number(line.slice(10))
+    if(line[0]!=='{')continue
+    try{const r=JSON.parse(line),v={};for(const k of ['ok','protected','user','assist','enabled','available'])if(typeof r[k]==='boolean')v[k]=r[k]
+     for(const k of ['profile','reason','screen','state'])if(typeof r[k]==='string')v[k]=enhancementSafeText(r[k],96)
+     if(Number.isInteger(r.service_pid)&&r.service_pid>1)v.service_pid=r.service_pid
+     if(typeof v.ok==='boolean')item.result=v
+    }catch(_){}
+   }
+   if(!item.result)enhancementReason(out,group+'-unavailable');out.native[group]=item
+  }
+  nativeText=[]
+ }
+ if(typeof raw==='string')raw=raw.replace(/\r\n?/g,'\n')
+ if(typeof raw!=='string'||!raw.startsWith('ENHANCEMENT115=1\n')){enhancementReason(out,String(raw).includes('NO_TIMEOUT')?'timeout-tool-unavailable':'collector-unavailable');return out}
+ if(raw.length>ENHANCEMENT_LIMITS.raw_bytes)enhancementReason(out,'raw-byte-limit')
+ const lines=raw.slice(0,ENHANCEMENT_LIMITS.raw_bytes).split('\n')
+ for(let i=0;i<lines.length;i++){
+  let line=lines[i],m
+  if(line==='ENHANCEMENT115_END=1'){flush();group='';out.complete=true;continue}
+  if((m=/^@GROUP=(.+)$/.exec(line))){flush();group=m[1];node=null;daemon=null;continue}
+  if((m=/^@RECEIPT=(.+)$/.exec(line))){flush();group='receipt';const key=m[1];const body=[];while(i+1<lines.length&&!/^@|^ENHANCEMENT115_END/.test(lines[i+1]))body.push(lines[++i]);
+   if(['power/service.status','power/cleanup.receipt','power/user.intent','pen-tip/guard.receipt','awake-boot.log'].includes(key))out.receipts[key]=body.filter(Boolean).slice(0,30).map(x=>enhancementSafeText(x,512));continue}
+  if((m=/^@SCRIPT=(sleep|config|handler)$/.exec(line))){flush();group='script';const key=m[1],body=[];while(i+1<lines.length&&!/^@GROUP=|^@SCRIPT=|^ENHANCEMENT115_END/.test(lines[i+1]))body.push(lines[++i]);
+   const size=/^\s*(\d+)\s*$/.exec(body[0]||''),hash=/^([a-f0-9]{64})\s/.exec(body[1]||'');const text=body.slice(2).join('\n');out.scripts[key]={bytes:size?Number(size[1]):null,sha256:hash?hash[1]:null,text:text.split('\n').slice(0,900).map(x=>enhancementSafeText(x,1024)).join('\n'),truncated:!!(size&&Number(size[1])>ENHANCEMENT_LIMITS.script_bytes)};continue}
+  if(['awake-status','awake-probe','tip-status','tip-probe'].includes(group)){nativeText.push(line);continue}
+  if(group==='identity'&&line.trim())out.identity.push(enhancementSafeText(line,256))
+  if(group==='app'&&(m=/^(sleep_mode|sleep_seen|pen_tip_mode|pen_tip_seen)=([01])$/.exec(line)))out.settings[m[1]]=m[2]==='1'
+  if(group==='app'&&(m=/^(awake-boot.sh|pen-tip-boot.sh)=(missing|symlink|executable|non-executable)$/.exec(line)))out.boot[m[1]]=m[2]
+  if(group==='screen'){if(line.startsWith('PATH=')){screenPath=line.slice(5);out.screen[screenPath]=null}else if(screenPath&&line.trim())out.screen[screenPath]=enhancementSafeText(line,96)}
+  if(group==='input'){
+   if((m=/^N: Name="(.*)"$/.exec(line))){if(out.input.nodes.length<ENHANCEMENT_LIMITS.nodes){node={name:enhancementSafeText(m[1],96),handlers:'',ev:'',key:'',abs:'',sw:''};out.input.nodes.push(node)}else node=null}
+   if(node&&(m=/^H: Handlers=(.*)$/.exec(line)))node.handlers=enhancementSafeText(m[1],128)
+   if(node&&(m=/^B: (EV|KEY|ABS|SW)=([0-9a-f ]+)$/i.exec(line)))node[m[1].toLowerCase()]=m[2].slice(0,256)
+   if((m=/^DAEMON=(\d+)$/.exec(line))){daemon={pid:Number(m[1]),state:null,start_ticks:null,executable:null,listeners:[]};out.input.daemons.push(daemon);node=null}
+   if(daemon&&(m=/^\d+ \(.*\) ([A-Zt]) (.+)$/.exec(line))){const f=m[2].split(' ');daemon.state=m[1];if(/^\d+$/.test(f[18]||''))daemon.start_ticks=Number(f[18])}
+   if(daemon&&line.startsWith('/usr/'))daemon.executable=enhancementSafeText(line,128)
+   if(daemon&&/^FD=\/(dev\/input\/|tmp\/\.screen_state)/.test(line))daemon.listeners.push(enhancementSafeText(line.slice(3),128))
+  }
+  if(group==='mounts'&&line.trim())out.mounts.push(enhancementSafeText(line,768))
+ }
+ flush()
+ if(snapshot&&snapshot.source==='ui_snapshot'){
+  out.ui_snapshot={source:'ui_snapshot'}
+  for(const name of ['sleep','pen_tip']){const x=snapshot[name];if(!x||typeof x!=='object')continue;const v={};for(const k of ['enabled','available'])if(typeof x[k]==='boolean')v[k]=x[k];if(typeof x.state==='string')v.state=enhancementSafeText(x.state,48);out.ui_snapshot[name]=v}
+ }
+ if(!out.complete)enhancementReason(out,'collection-partial')
+ for(const n of ['sleep','config','handler'])if(!out.scripts[n]?.sha256)enhancementReason(out,n+'-evidence-unavailable')
+ while(utf8(JSON.stringify(out)).length>ENHANCEMENT_LIMITS.json_bytes){const n=['sleep','handler','config'].find(k=>out.scripts[k]?.text);if(!n)break;out.scripts[n].text='';out.scripts[n].truncated=true;enhancementReason(out,'json-byte-limit')}
+ return out
+}
+export async function collectEnhancementInfo(read,dir='',active=()=>true,budget=2500,snapshot){
+ const started=Date.now(),remaining=Math.min(ENHANCEMENT_LIMITS.budget_ms,Math.max(0,budget));let out=enhancementEmpty()
+ try{
+  if(!active()){enhancementReason(out,'cancelled');return out}
+  if(remaining<2200){enhancementReason(out,'budget-unavailable');return out}
+  const raw=await bounded(read(enhancementDiagnosticsCommand(dir)),remaining)
+  if(!active()){enhancementReason(out,'cancelled');return out}
+  out=parseEnhancementDiagnostics(raw,snapshot)
+ }catch(e){enhancementReason(out,e?.message==='timeout'?'timeout':'collector-unavailable')}
+ finally{out.duration_ms=Math.max(0,Date.now()-started)}
+ return out
 }

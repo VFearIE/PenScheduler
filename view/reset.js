@@ -1,4 +1,4 @@
-const RESET_OWNED_FILES=['pen_tip_mode','pen-tip-boot.sh','target_fps','extreme_mode','silent_mode','sleep_mode','awake-boot.sh','gpu_session','hold.status','smooth.state','resume.pending','resume.ok','cfg.json','gpu.baseline','boot.sh','boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh','smooth.sh.disabled','smooth.disabled']
+const RESET_OWNED_FILES=['pen_tip_mode','pen-tip-boot.sh','target_fps','extreme_mode','silent_mode','sleep_mode','sleep_key_verified','awake-boot.sh','gpu_session','hold.status','smooth.state','resume.pending','resume.ok','cfg.json','gpu.baseline','boot.sh','boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh','smooth.sh.disabled','smooth.disabled']
 async function resetStopHelpers(dir){
     for(const name of ['boot','smooth']){
         const text=await load(dir,name+'.sh')

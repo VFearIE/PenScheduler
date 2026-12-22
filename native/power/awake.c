@@ -34,6 +34,12 @@
 #else
 #include "test_backend.h"
 #endif
+#ifndef POWER_TEST
+#define INPUT_IDLE_RESTORE "/usr/bin/hal-gsensor"
+#else
+#define INPUT_IDLE_RESTORE "/tmp/psawake-unit/hal-gsensor"
+#endif
+
 #define VERSION "PSAW113"
 #define MAXTTL 3600
 static int rootfd=-1,lockfd=-1;
@@ -179,6 +185,13 @@ static int receipt_load(struct tx *t){char b[512],boot[64],extra;long pid;unsign
  if(sscanf(b,VERSION" %63s %ld %llu %llu %llu %llu %llu %lu %d %d %c",boot,&pid,&t->idle.start,&t->idle.dev,&t->idle.ino,&dev,&ino,&t->mountid,&t->stop_intent,&t->mount_intent,&extra)!=10||pid<=1||pid>INT_MAX)return -1;
  if(strcmp(boot,bootid)){unlinkat(rootfd,"cleanup.receipt",0);return 0;}t->idle.pid=(pid_t)pid;t->wrapper_dev=(dev_t)dev;t->wrapper_ino=(ino_t)ino;return 1;
 }
+static int restore_idle_wakeup(void){
+#ifdef POWER_TEST
+ int f=open(INPUT_IDLE_RESTORE,O_WRONLY|O_CREAT|O_CLOEXEC,0600);if(f<0){reason="gsensor-restore-open-failed";return 0;}const char*s="wakeup 0\\n";int ok=write(f,s,strlen(s))==(ssize_t)strlen(s);close(f);if(!ok){reason="gsensor-restore-write-failed";return 0;}return 1;
+#else
+ pid_t p=fork();if(p<0){reason="gsensor-restore-fork-failed";return 0;}if(!p){execl(INPUT_IDLE_RESTORE,"hal-gsensor","wakeup","0",(char*)NULL);_exit(127);}int st=0;for(int i=0;i<20;i++){if(waitpid(p,&st,WNOHANG)==p)return WIFEXITED(st)&&WEXITSTATUS(st)==0;if(i<19)pause_ms(50);}kill(p,SIGKILL);waitpid(p,&st,0);reason="gsensor-restore-timeout";return 0;
+#endif
+}
 static int cleanup(void){
  /* Keep the durable receipt until each owned mutation is observably undone. */
  if(tx->stop_intent){
@@ -187,6 +200,7 @@ static int cleanup(void){
    int resumed=0;for(int i=0;i<20;i++){struct process p;if(!sameprocess(&tx->idle)){resumed=1;break;}if(procinfo(tx->idle.pid,&p)&&p.state!='T'&&p.state!='t'){resumed=1;break;}pause_ms(10);}
    if(!resumed){reason="cleanup-resume-pending";return 0;}
   }
+  if(!restore_idle_wakeup())return 0;
   tx->stop_intent=0;if(!receipt_save()){reason="cleanup-receipt-failed";return 0;}
  }
  if(owned_mount()){
@@ -214,20 +228,18 @@ static int watchdog(int fd){
 static void onstop(int s){(void)s;stopping=1;}
 static int install_guard(void){
  if(!preflight())return 0;
- if(!find_idle(&tx->idle)){reason="idle-daemon-changed";return 0;}
- char wrapper[]="#!/bin/sh\n# PEN_SCHEDULER_AWAKE_113_CONSUME_ONLY\n# Never replay this historical idle request after owner release.\nexit 0\n";
+ if(!find_idle(&tx->idle)){reason="idle-daemon-missing-ambiguous-or-paused";return 0;}
+ char wrapper[]="#!/bin/sh\n# PEN_SCHEDULER_AWAKE_115_IDLE_GUARD\n# Consume only stock Idle actions; preserve the daemon's input listeners.\nexit 0\n";
  if(!atom("sleep-gate.sh",wrapper)||fchmodat(rootfd,"sleep-gate.sh",0700,0)){reason="wrapper-write-failed";return 0;}
  struct stat s;if(fstatat(rootfd,"sleep-gate.sh",&s,AT_SYMLINK_NOFOLLOW)){reason="wrapper-stat-failed";return 0;}
  tx->wrapper_dev=s.st_dev;tx->wrapper_ino=s.st_ino;
- tx->stop_intent=1;if(!receipt_save()){tx->stop_intent=0;reason="transaction-save-failed";return 0;}__sync_synchronize();
- if(!signal_owned(&tx->idle,SIGSTOP)){reason="idle-stop-failed";return 0;}
- int stopped=0;for(int i=0;i<50;i++){struct process p;if(procinfo(tx->idle.pid,&p)&&sameprocess(&tx->idle)&&(p.state=='T'||p.state=='t')){stopped=1;break;}pause_ms(10);}
- if(!stopped||running_sleep()){reason="idle-stop-or-sleep-race";return 0;}
  if(mount_id()!=0||!exact(STOCK,profiles[prof].sleep,profiles[prof].sleep_n)){reason="stock-target-changed";return 0;}
  char source[PATH_MAX];snprintf(source,sizeof source,"%s/sleep-gate.sh",rootdir);
- tx->mount_intent=1;if(!receipt_save()){tx->mount_intent=0;reason="transaction-save-failed";return 0;}__sync_synchronize();
+ tx->mount_intent=1;if(!receipt_save()){tx->mount_intent=0;reason="transaction-save-failed";return 0;}
  if(mount(source,STOCK,NULL,MS_BIND,NULL)){tx->mount_intent=0;reason="sleep-gate-mount-failed";return 0;}
- tx->mountid=mount_id();if(!receipt_save()){reason="transaction-save-failed";return 0;}if(!owned_mount()||running_sleep()){reason="sleep-gate-verify-failed";return 0;}
+ tx->mountid=mount_id();if(!receipt_save()){reason="transaction-save-failed";return 0;}
+ if(!owned_mount()||running_sleep()){reason="sleep-gate-verify-failed";return 0;}
+ /* The daemon remains running: power/Home/pen-tip/gsensor listeners stay live. */
  return 1;
 }
 static int global_lock(void){
@@ -263,13 +275,14 @@ static int run_service(int readyfd){
  while(installed&&!stopping){
   struct owners o;readowners(&o);if(!o.user&&!owner_live(&o))break;
   if(!sameprocess(&tx->idle)||!owned_mount()){reason="guard-ownership-lost";break;}
-  struct process current;if(!procinfo(tx->idle.pid,&current)||(current.state!='T'&&current.state!='t')){reason="idle-daemon-resumed-by-third-party";break;}
+  struct process current;if(!procinfo(tx->idle.pid,&current)){reason="idle-daemon-exited";break;}
   if(write(channel[0],"H",1)!=1){reason="watchdog-lost";break;}
 #ifdef POWER_TEST
   if(access("/tmp/psawake-unit/service-hang",F_OK)==0){for(;;)pause_ms(100);}
 #endif
   pause_ms(200);
  }
+ setstatus(0,"cleanup-running");
  close(channel[0]);int status=0;int done=0;
  for(int i=0;i<30;i++){if(waitpid(watcher,&status,WNOHANG)==watcher){done=1;break;}pause_ms(50);}
  if(!done){/* bounded cleanup while watchdog may be stuck: keep locks and report */setstatus(0,"watchdog-cleanup-pending");waitpid(watcher,&status,0);}
@@ -277,9 +290,17 @@ static int run_service(int readyfd){
  setstatus(0,tx->mount_intent?"cleanup-incomplete":(installed?"released":reason));
  close(global);close(lockfd);lockfd=-1;return installed&&!tx->mount_intent;
 }
+static int wait_released(void);
 static int ensure_service(void){
  int protected=0,profile=-1;pid_t pid=0;char why[96];
- if(service_live(&protected,&profile,why,&pid)&&protected)return 1;
+ if(service_live(&protected,&profile,why,&pid)&&protected){
+  struct tx saved;memset(&saved,0,sizeof saved);int receipt=receipt_load(&saved);
+  if(receipt<0){reason="invalid-cleanup-receipt";return 0;}
+  if(!receipt||!saved.stop_intent)return 1;
+  struct process legacy;
+  if(!procinfo(pid,&legacy)||!signal_owned(&legacy,SIGTERM)){reason="legacy-service-stop-failed";return 0;}
+  if(!wait_released())return 0;
+ }
  if(!recover_orphan())return 0;
  /* Existing watcher holds service.lock until all rollback finishes. */
  int test=-1;for(int i=0;i<20;i++){test=lockfile("service.lock",1);if(test>=0)break;pause_ms(50);}

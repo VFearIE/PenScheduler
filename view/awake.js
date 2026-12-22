@@ -17,7 +17,7 @@ for n in awake-helper awake-helper.next; do [ ! -L ${dir}/assets/$n ] && [ ! -d 
 source=
 for p in ${sources}; do if [ -f "$p/assets/awake-helper" ]; then source=$p/assets/awake-helper; break; fi; done
 [ -n "$source" ] || exit 1
-if [ -f ${dir}/assets/awake-helper ] && cmp -s "$source" ${dir}/assets/awake-helper; then echo READY; exit 0; fi
+if [ -f ${dir}/assets/awake-helper ] && cmp -s "$source" ${dir}/assets/awake-helper; then chmod 700 ${dir}/assets/awake-helper && echo READY; exit; fi
 cp "$source" ${dir}/assets/awake-helper.next && chmod 700 ${dir}/assets/awake-helper.next && mv -f ${dir}/assets/awake-helper.next ${dir}/assets/awake-helper && echo READY`)==='READY'
 }
 async function awakeRun(dir,action){
@@ -43,8 +43,17 @@ async function readSleepState(page){
     if(!page.dir||page.resetBlocked){page.sleepEnabled=false;page.sleepAvailable=false;page.sleepState=page.resetBlocked?'待还原':'不可用';return}
     page.sleepSeen=(await load(page.dir,'sleep_seen'))==='1'
     if(!await prepareAwake(page.dir)){page.sleepEnabled=false;page.sleepAvailable=false;page.sleepState='读取失败';return}
-    const state=await awakeRun(page.dir,'status')
+    let state=await awakeRun(page.dir,'status')
+    const selected=await load(page.dir,'sleep_mode')
+    if(!page._awakeMigrationChecked&&state.ok&&(state.user||state.assist||selected==='1')){
+        const action=selected==='0'&&state.user?'user-off':selected==='1'&&!state.user?'user-on':'maintain'
+        state=await awakeRun(page.dir,action)
+        if(state.ok)page._awakeMigrationChecked=true
+    }
     applySleepStatus(page,state)
+    if(!page._awakeBootUpdated&&state.ok&&state.user&&state.protected){
+        if(await syncAwakeBoot(page.dir,true))page._awakeBootUpdated=true
+    }
 }
 function sleepFailureMessage(reason){
  const messages={
@@ -64,7 +73,6 @@ function sleepFailureMessage(reason){
 async function updateSleepState(page,next){
     const dir=page.dir
     if(!dir||page.resetBlocked)return false
-    if(next&&!['detected','manual'].includes(await load(dir,'sleep_key_verified'))){page.info('请先验证电源键','请从系统休眠开关完成首次说明与电源键功能验证。');return false}
     page._sleepVersion=(page._sleepVersion||0)+1
     if(!await prepareAwake(dir)){page.info('系统休眠未更改','无法准备系统保活资源。');return false}
     const before=(await load(dir,'sleep_mode'))==='1'
@@ -96,13 +104,28 @@ cd "$D" || exit 1
 [ ! -e reset.pending ] && [ ! -L reset.pending ] || exit 0
 [ ! -L sleep_mode ] || exit 1
 selected=$(cat sleep_mode 2>/dev/null)
-[ "$selected" = 1 ] || [ -f power/user.intent ] || exit 0
+[ "$selected" = 1 ] || exit 0
 [ -x assets/awake-helper ] && [ ! -L assets/awake-helper ] && [ ! -L power ] || exit 1
-if [ "$selected" = 1 ]; then
-    assets/awake-helper user-on "$D/power" >/dev/null 2>&1
-else
-    assets/awake-helper maintain "$D/power" >/dev/null 2>&1
-fi
+# Startup order varies: the stock idle daemon may appear after this hook.
+[ ! -L awake-boot.lock ] && [ ! -d awake-boot.lock ] && [ ! -L awake-boot.log ] && [ ! -d awake-boot.log ] || exit 1
+umask 077
+exec 9>awake-boot.lock || exit 1
+flock -n 9 || exit 0
+: > awake-boot.log || exit 1
+attempt=0
+while [ "$attempt" -lt 30 ]; do
+    [ ! -e reset.pending ] && [ ! -L reset.pending ] && [ ! -L sleep_mode ] && [ "$(cat sleep_mode 2>/dev/null)" = 1 ] || exit 0
+    attempt=$((attempt+1))
+    result=$(timeout -k 1 6 assets/awake-helper user-on "$D/power" 9>&- 2>/dev/null)
+    printf '%s %s\\n' "$attempt" "$result" >> awake-boot.log
+    case "$result" in
+        *'"ok":true'*'"protected":true'*'"user":true'*) exit 0;;
+        *'"reason":"idle-daemon-missing-ambiguous-or-paused"'*|*'"reason":"input-config-mismatch"'*|*'"reason":"service-starting-or-cleaning"'*) ;;
+        *) exit 1;;
+    esac
+    [ "$attempt" -lt 30 ] && sleep 2
+done
+exit 1
 `}
 async function syncAwakeBoot(dir,on){
     const state=await startup(dir)
@@ -118,31 +141,4 @@ printf %s ${quote(script)} > "$t" && sh -n "$t" && chmod 700 "$t" && mv -f "$t" 
     }
     for(const hook of HOOKS){if(!await editHook(hook,dir,false,true,'awake'))return false}
     return await sh('cd '+dir+' && [ ! -L awake-boot.sh ] && rm -f awake-boot.sh && echo REMOVED')==='REMOVED'
-}
-
-async function powerKeyPrepare(dir){
-    if(!/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/data$/.test(String(dir||'')))return false
-    const base=dir.replace(/\/data$/,''),active=typeof $workspace==='string'?$workspace.replace(/\/+$/,''):''
-    const candidates=[active,base+'/a',base+'/b'].filter(p=>/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/[ab]$/.test(p)).map(quote).join(' ')
-    return await sh(`umask 077
-mkdir -p ${dir}/assets ${dir}/power-key-check || exit 1
-[ ! -L ${dir}/assets ] && [ ! -L ${dir}/power-key-check ] && chmod 700 ${dir}/power-key-check || exit 1
-for n in power-key-check power-key-check.next; do [ ! -L ${dir}/assets/$n ] && [ ! -d ${dir}/assets/$n ] || exit 1; done
-src=
-for p in ${candidates}; do if [ -f "$p/assets/power-key-check" ] && [ ! -L "$p/assets/power-key-check" ]; then src=$p/assets/power-key-check; break; fi; done
-[ -n "$src" ] || exit 1
-if [ -f ${dir}/assets/power-key-check ] && cmp -s "$src" ${dir}/assets/power-key-check; then echo READY; exit 0; fi
-cp "$src" ${dir}/assets/power-key-check.next && chmod 700 ${dir}/assets/power-key-check.next && mv -f ${dir}/assets/power-key-check.next ${dir}/assets/power-key-check && echo READY`)==='READY'
-}
-async function powerKeyRun(dir,action,token){
-    if(!/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/data$/.test(String(dir||''))||!['start','status','cancel'].includes(action)||!/^([a-f0-9]{32})$/.test(String(token||'')))return {ok:false,state:'error',reason:'invalid-request',token}
-    const root=dir+'/power-key-check',bin=dir+'/assets/power-key-check'
-    const args=action==='start'?`p=$(pidof miniapp 2>/dev/null); case "$p" in ''|*[!0-9]*) exit 1;; esac
-read -r line < /proc/$p/stat || exit 1; set -- $line
-${quote(bin)} start ${quote(root)} ${quote(token)} "$p" "\${22}"`:quote(bin)+' '+action+' '+quote(root)+' '+quote(token)
-    try{
-        const raw=await sh(args),r=JSON.parse(raw)
-        if(!r||typeof r.ok!=='boolean'||r.token!==token||!['ready','waiting','passed','timeout','error','cancelled'].includes(r.state))throw Error('invalid')
-        return r
-    }catch(_){return {ok:false,state:'error',reason:'listener-unavailable',token}}
 }

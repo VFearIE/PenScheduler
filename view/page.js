@@ -14,7 +14,6 @@ export default {
             sw:936, sh:280, autoPortrait:false, shown:0, entered:false,
             enhancementExpanded:false, enhancementAnimation:'idle', enhancementVisible:0,
             sleepEnabled:false,sleepState:'读取中',sleepAvailable:false,sleepSeen:false,sleepInfoLeft:3,sleepNativeStatus:null,
-            sleepKeyVerified:false,sleepInfoFirst:false,powerKeyState:'idle',powerKeyToken:'',powerKeyBusy:false,powerKeySaveError:false,powerKeyManualLeft:5,
             penTipEnabled:false,penTipState:'已关闭',penTipAvailable:false,penTipSeen:false,penTipInfoLeft:3,penTipOn:penTipOnImg,penTipOff:penTipOffImg,
             statusSpeakerOff:statusSpeakerOffImg,statusSpeakerOn:statusSpeakerOnImg,statusSleepOff:statusSleepOffImg,statusSleepOn:statusSleepOnImg,statusTipOff:statusTipOffImg,statusTipOn:statusTipOnImg,
             options:[LEVELS.slice(0,3),LEVELS.slice(3)], fps:30, fallback:30,
@@ -135,7 +134,7 @@ export default {
         stripStyle(){return {flexDirection:this.isPortraitV?'column':'row'}},
         tapSize(){return {height:px(this.isPortraitV || this.sh>=280 ? 40 : 33)}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
-        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='penTipInfo'||this.modal==='sleepInfo'||this.modal==='powerKeyChallenge'||this.modal==='powerKeyManual'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
+        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='penTipInfo'||this.modal==='sleepInfo'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
             if(this.modal==='rebootChoice')return {height:px(Math.max(144,Math.min(860,this.sh-112)))}
@@ -144,7 +143,6 @@ export default {
             if(this.modal==='model')return {height:px(Math.min(this.sw<440?336:208,this.sh-74))}
             if(this.modal==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
             if(this.modal==='silentInfo'||this.modal==='penTipInfo')return {height:px(Math.min(190,Math.max(110,this.sh-152)))}
-            if(this.modal==='powerKeyChallenge'||this.modal==='powerKeyManual')return {height:px(Math.max(46,Math.min(240,this.sh-198)))}
             if(this.modal==='sleepInfo')return {height:px(Math.min(220,Math.max(125,this.sh-152)))}
             if(this.modal==='result')return {height:px(Math.min(96,Math.max(55,this.sh-158)))}
             if(this.modal==='confirm' && this.action==='extreme')return {height:px(Math.min(124,this.sh-116))}
@@ -333,7 +331,7 @@ echo READY`
             this.title=title;this.message=message||'';this.modal=type;this.entered=false
             this.later('sheet',()=>{this.entered=true},30)
         },
-        dismiss(){if(this.modal==='powerKeyChallenge'||this.modal==='powerKeyManual')this.stopPowerKey();if(this.modal==='resetFailed')this._resetAuthorized=false;this.action='';this.modal='';this.entered=false;this.rebootChoice='';this._resetDue=0;if(this._jobs)clearTimeout(this._jobs.resetTimer)},
+        dismiss(){if(this.modal==='resetFailed')this._resetAuthorized=false;this.action='';this.modal='';this.entered=false;this.rebootChoice='';this._resetDue=0;if(this._jobs)clearTimeout(this._jobs.resetTimer)},
         openReboot(){if(this.available()){this.rebootChoice='';this.show('rebootChoice','选择重启方式')}},
         pickReboot(choice){if(this.modal==='rebootChoice'&&!this.busy&&this.visible&&!this.dead&&['softReboot','reboot'].includes(choice))this.rebootChoice=choice},
         confirmRebootChoice(){
@@ -450,10 +448,9 @@ echo READY`
             }
             this.later('enhancementAnimation',()=>{if(!this.dead&&this.visible)this.enhancementAnimation='idle'},420)
         },
-        showSleepInfo(first=false){
+        showSleepInfo(){
             if(!this.available())return
-            this.sleepInfoFirst=first===true
-            this.sleepInfoLeft=this.sleepInfoFirst?10:3;this._sleepInfoDue=Date.now()+this.sleepInfoLeft*1000
+            this.sleepInfoLeft=3;this._sleepInfoDue=Date.now()+3000
             this.show('sleepInfo','系统休眠')
             const tick=()=>{
                 if(this.modal!=='sleepInfo')return
@@ -467,78 +464,15 @@ echo READY`
             const left=Math.max(0,Math.ceil(((this._sleepInfoDue||0)-Date.now())/1000))
             this.sleepInfoLeft=left
             if(left>0)return
-            if(this.sleepInfoFirst){this.dismiss();await this.startPowerKeyChallenge();return}
-            this.dismiss()
-        },
-        async startPowerKeyChallenge(){
-            if(this.dead||!this.visible||this.powerKeyBusy)return
-            this.powerKeyBusy=true;this.powerKeyState='starting';this.powerKeySaveError=false;this.powerKeyToken=''
-            this.show('powerKeyChallenge','电源键功能验证测试')
-            const generation=(this._powerKeyGeneration||0)+1;this._powerKeyGeneration=generation
-            const live=()=>!this.dead&&this._powerKeyGeneration===generation&&this.modal==='powerKeyChallenge'
-            try{
-                const raw=await sh('cat /proc/sys/kernel/random/uuid'),token=raw.replace(/-/g,'')
-                if(!live())return
-                if(!/^[a-f0-9]{32}$/.test(token)){this.powerKeyState='error';return}
-                this.powerKeyToken=token
-                if(!await powerKeyPrepare(this.dir)){if(live())this.powerKeyState='error';return}
-                if(!live())return
-                const result=await powerKeyRun(this.dir,'start',token)
-                if(!live()){await powerKeyRun(this.dir,'cancel',token);return}
-                this.powerKeyState=result.ok&&['ready','waiting'].includes(result.state)?'waiting':'error'
-            }catch(_){if(live())this.powerKeyState='error'}
-            finally{if(this._powerKeyGeneration===generation){this.powerKeyBusy=false;if(live()&&this.visible&&this.powerKeyState==='waiting')this.pollPowerKey()}}
-        },
-        async pollPowerKey(){
-            if(this.dead||!this.visible||this.modal!=='powerKeyChallenge'||this.powerKeyBusy||this.powerKeyState!=='waiting')return
-            const token=this.powerKeyToken,generation=this._powerKeyGeneration
-            this.powerKeyBusy=true
-            try{
-                const r=await powerKeyRun(this.dir,'status',token)
-                if(this.dead||generation!==this._powerKeyGeneration||token!==this.powerKeyToken||this.modal!=='powerKeyChallenge')return
-                if(r.token!==token)this.powerKeyState='error'
-                else if(r.ok&&r.state==='passed')this.powerKeyState='passed'
-                else if(!r.ok||!['ready','waiting'].includes(r.state))this.powerKeyState=r.state==='timeout'?'timeout':'error'
-            }catch(_){if(generation===this._powerKeyGeneration)this.powerKeyState='error'}
-            finally{
-                if(generation===this._powerKeyGeneration){this.powerKeyBusy=false;if(this.visible&&this.modal==='powerKeyChallenge'&&this.powerKeyState==='waiting')this.later('powerKeyPoll',()=>this.pollPowerKey(),500)}
-            }
-        },
-        stopPowerKey(){
-            const token=this.powerKeyToken;this._powerKeyGeneration=(this._powerKeyGeneration||0)+1
-            this.powerKeyToken='';this.powerKeyState='idle';this.powerKeyBusy=false
-            if(this._jobs)clearTimeout(this._jobs.powerKeyPoll)
-            if(token)powerKeyRun(this.dir,'cancel',token).catch(()=>{})
-        },
-        async retryPowerKey(){if(this.modal!=='powerKeyChallenge'||this.powerKeyBusy)return;this.stopPowerKey();await this.startPowerKeyChallenge()},
-        openPowerKeyManual(){
-            if(this.modal!=='powerKeyChallenge')return
-            this.stopPowerKey();this.powerKeyManualLeft=5;this._powerKeyManualDue=Date.now()+5000
-            this.show('powerKeyManual','请确认电源键正常')
-            const tick=()=>{if(this.modal!=='powerKeyManual'||!this.visible||this.dead)return;this.powerKeyManualLeft=Math.max(0,Math.ceil((this._powerKeyManualDue-Date.now())/1000));if(this.powerKeyManualLeft)this.later('powerKeyManual',tick,100)}
-            this.later('powerKeyManual',tick,100)
-        },
-        async cancelPowerKeyManual(){if(this.modal!=='powerKeyManual'||this.powerKeyBusy)return;this.dismiss();await this.startPowerKeyChallenge()},
-        async confirmPowerKey(mode){
-            if(this.dead||!this.visible||this.powerKeyBusy||this.resetBlocked)return
-            const detected=mode==='detected'&&this.modal==='powerKeyChallenge'&&this.powerKeyState==='passed'
-            const manual=mode==='manual'&&this.modal==='powerKeyManual'&&Date.now()>=this._powerKeyManualDue
-            if(!detected&&!manual)return
-            const generation=this._powerKeyGeneration,modal=this.modal,token=this.powerKeyToken
-            this.powerKeyBusy=true
-            try{
-                if(detected){const r=await powerKeyRun(this.dir,'status',token);if(this.dead||generation!==this._powerKeyGeneration||this.modal!==modal)return;if(!r.ok||r.state!=='passed'||r.token!==token){this.powerKeyState='error';return}}
-                if(this.dead||!this.visible||this.modal!==modal||generation!==this._powerKeyGeneration)return
-                const ok=await save(this.dir,'sleep_key_verified',mode)
-                if(this.dead||generation!==this._powerKeyGeneration||this.modal!==modal)return
-                if(!ok){this.powerKeySaveError=true;return}
-                this.sleepKeyVerified=true;this.dismiss()
-            }finally{if(generation===this._powerKeyGeneration)this.powerKeyBusy=false}
+            const epoch=this.session
+            if(!await save(this.dir,'sleep_seen','1')){if(this.modal==='sleepInfo')this.info('阅读记录未保存','请检查应用存储后重试。');return}
+            if(this.dead||!this.visible||this.session!==epoch||this.modal!=='sleepInfo')return
+            this.sleepSeen=true;this.dismiss()
         },
         async toggleSleep(){
             if(this.resetBlocked){this.info('请先完成全部还原','上次还原尚未完成，请从全部还原重试。');return}
             if(!this.available()||!this.enhancementExpanded)return
-            if(!this.sleepEnabled&&!this.sleepKeyVerified){this.showSleepInfo(true);return}
+            if(!this.sleepEnabled&&!this.sleepSeen){this.showSleepInfo();return}
             await this.run('sleep',async()=>{
                 if(this.sleepAvailable===false&&typeof this.readSleep==='function')await this.readSleep()
                 if(this.sleepAvailable===false){this.adaptationUnsupported('系统休眠暂不支持','当前固件的休眠链路尚未确认，已保留原系统策略。');return}
@@ -581,7 +515,6 @@ echo READY`
                 try{await this.readSleep()}catch(_){this.sleepAvailable=false;this.sleepState='读取失败'}
             }
             this.sleepSeen=(await load(this.dir,'sleep_seen'))==='1'
-            this.sleepKeyVerified=['detected','manual'].includes(await load(this.dir,'sleep_key_verified'))
         },
         async monitor(){
             if(this.polling||!this.visible||this.dead) return

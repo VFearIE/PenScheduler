@@ -1,24 +1,20 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
-const source=['core','journal','assist','startup','speaker','awake','pen-tip','reset','desktop','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=');
-let now=0,reply='waiting',writes=[],fail=false,updates=0,calls=[],wrong=false;
-const token='123456781234123412341234567890ab';
-const env={console,Date:class extends Date{static now(){return now}},setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerOpenImg:'',speakerMutedImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',require(){throw Error('unexpected module')}};
-Object.assign(env,{mockShell:async()=>token,mockSave:async(d,k,v)=>{writes.push([k,v]);return !fail},mockPrepare:async()=>true,mockKey:async(d,a,t)=>{calls.push(a);return {ok:!['error','timeout'].includes(reply),token:wrong?'0'.repeat(32):t,state:a==='start'?'ready':a==='cancel'?'cancelled':reply}}});
-vm.runInNewContext(source+'\nsh=mockShell;save=mockSave;powerKeyPrepare=mockPrepare;powerKeyRun=mockKey;',env);
-function page(){const p=Object.assign(env.root.data(),env.root.methods,{ready:true,visible:true,dir:'/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data',enhancementExpanded:true,sleepAvailable:true,_jobs:{},jobs:{},later(k,f){this.jobs[k]=f},updateSleep:async()=>{updates++;return true},readSleep:async()=>{}});for(const [k,f] of Object.entries(env.root.computed))Object.defineProperty(p,k,{get:f});return p}
+const names=['core','journal','assist','startup','speaker','awake','pen-tip','reset','desktop','page','actions','network','lifecycle'];
+const source=names.map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=');
+let now=0,saved=[],saveOk=true;const images=Object.fromEntries([...fs.readFileSync('view/core.js','utf8').matchAll(/^import (\w+) from .*images\//gm)].map(m=>[m[1],m[1]]));
+const env={...images,console,Date:class extends Date{static now(){return now}},setTimeout,clearTimeout,setInterval,clearInterval,require(){throw Error('no native calls in reading flow')}};
+vm.runInNewContext(source+'\nsave=async(d,k,v)=>{record(k,v);return writeOK()};',Object.assign(env,{record:(k,v)=>saved.push([k,v]),writeOK:()=>saveOk}));
+function page(old={}){const p=Object.assign(env.root.data(),env.root.methods,{ready:true,visible:true,dir:'/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data',enhancementExpanded:true,sleepAvailable:true,_jobs:{},jobs:{},event(){},later(k,f){this.jobs[k]=f},...old});for(const [k,f] of Object.entries(env.root.computed))Object.defineProperty(p,k,{get:f});let updates=[];p.updateSleep=async x=>{updates.push(x);return true};return {p,updates}}
 (async()=>{
-let p=page();p.sleepSeen=true;await p.toggleSleep();assert.equal(p.modal,'sleepInfo');assert.equal(p.sleepInfoLeft,10);now=9999;await p.closeSleepInfo();assert.equal(p.modal,'sleepInfo');now=10000;await p.closeSleepInfo();assert.equal(p.modal,'powerKeyChallenge');assert.equal(updates,0);assert.equal(writes.length,0);
-await p.confirmPowerKey('detected');assert.equal(writes.length,0);reply='passed';wrong=true;await p.pollPowerKey();assert.equal(p.powerKeyState,'error');wrong=false;await p.retryPowerKey();reply='passed';await p.pollPowerKey();assert.equal(p.powerKeyState,'passed');
-fail=true;await p.confirmPowerKey('detected');assert.equal(p.sleepKeyVerified,false);assert.equal(p.powerKeyState,'passed');assert.equal(p.powerKeySaveError,true);fail=false;writes=[];
-p.onHide();assert.equal(p.modal,'powerKeyChallenge');p.onShow();await Promise.resolve();await Promise.resolve();
-await p.confirmPowerKey('detected');assert.equal(p.sleepKeyVerified,true);assert.equal(p.modal,'');assert.deepEqual(writes,[['sleep_key_verified','detected']]);assert.equal(updates,0);await p.toggleSleep();assert.equal(updates,1);p.onUnload();
-console.log('PASS first switch10s -> actual matching result -> explicit confirmation; hide/show retained; unlock does not auto-enable');
-writes=[];p=page();now=20000;p.showSleepInfo();assert.equal(p.sleepInfoLeft,3);now+=2999;await p.closeSleepInfo();assert.equal(p.modal,'sleepInfo');now++;await p.closeSleepInfo();assert.equal(p.modal,'');assert.equal(p.sleepKeyVerified,false);assert.equal(writes.length,0);p.onUnload();console.log('PASS more info3s never starts challenge or grants unlock');
-p=page();await p.startPowerKeyChallenge();p.openPowerKeyManual();assert.equal(p.modal,'powerKeyManual');now+=4999;await p.confirmPowerKey('manual');assert.equal(writes.length,0);now++;await p.confirmPowerKey('manual');assert.equal(p.sleepKeyVerified,true);assert.deepEqual(writes,[['sleep_key_verified','manual']]);p.onUnload();console.log('PASS manual fallback4999ms blocked/5000ms explicit accepted');
-writes=[];p=page();await p.startPowerKeyChallenge();p.openPowerKeyManual();await p.cancelPowerKeyManual();assert.equal(p.modal,'powerKeyChallenge');assert.equal(writes.length,0);p.openPowerKeyManual();p.onHide();assert.equal(p.modal,'');now+=6000;p.onShow();await p.confirmPowerKey('manual');assert.equal(writes.length,0);p.onUnload();
-reply='waiting';p=page();await p.startPowerKeyChallenge();await Promise.resolve();await Promise.resolve();reply='timeout';await p.pollPowerKey();assert.equal(p.sleepKeyVerified,false);assert.equal(p.powerKeyState,'timeout');reply='waiting';await p.retryPowerKey();await Promise.resolve();await Promise.resolve();p.openPowerKeyManual();now+=5000;fail=true;await p.confirmPowerKey('manual');assert.equal(p.sleepKeyVerified,false);assert.equal(p.modal,'powerKeyManual');fail=false;await p.confirmPowerKey('manual');assert.equal(p.sleepKeyVerified,true);p.onUnload();
-p=page();p.sleepEnabled=true;const before=updates;await p.toggleSleep();assert.equal(updates,before+1);assert.equal(p.modal,'');p.onUnload();
-console.log('PASS cancellation/background/save failure/timeout never unlock; enabled switch can always turn off');
-const t=fs.readFileSync('view/template.html','utf8');assert(t.includes('电源键正常但没检测不过？'));assert(t.includes("powerKeyState === 'passed' ? '#ffd54a'"));
-console.log('PASS yellow detected confirmation, red fallback and separate manual warning');
+ for(const entry of ['switch','information']){
+  now=0;saved=[];const {p,updates}=page();if(entry==='switch')await p.toggleSleep();else p.showSleepInfo();assert.equal(p.sleepInfoLeft,3);now=2999;await p.closeSleepInfo();assert.equal(p.modal,'sleepInfo');assert.equal(saved.length,0);now=3000;await p.closeSleepInfo();assert.equal(p.modal,'');assert.equal(p.sleepSeen,true);assert.deepEqual(saved,[['sleep_seen','1']]);assert.equal(updates.length,0);await p.toggleSleep();assert.deepEqual(updates,[true]);p.onUnload();
+ }
+ console.log('PASS first switch/information both2999ms blocked/3000ms read; next explicit click enables; no physical-key challenge');
+ for(const old of [{sleepSeen:true},{sleepSeen:true,sleepEnabled:true},{sleepEnabled:true,sleepSeen:false}]){const {p,updates}=page(old);await p.toggleSleep();assert.deepEqual(updates,[!old.sleepEnabled]);assert.notEqual(p.modal,'sleepInfo');p.onUnload()}
+ const {p,updates}=page();await p.toggleSleep();p.onHide();now+=4000;p.onShow();await p.closeSleepInfo();assert.equal(p.sleepSeen,false);assert.equal(updates.length,0);p.onUnload();
+ const failed=page();now=0;saveOk=false;failed.p.showSleepInfo();now=3000;await failed.p.closeSleepInfo();assert.equal(failed.p.sleepSeen,false);assert.equal(failed.p.modal,'info');failed.p.onUnload();saveOk=true;
+ console.log('PASS old read flag/enabled user preserved; enabled can always switch off; cancelled/failed reading does not unlock');
+ for(const text of ['powerKeyChallenge','powerKeyManual','startPowerKeyChallenge','sleepKeyVerified'])assert(!source.includes(text));
+ const tpl=fs.readFileSync('view/template.html','utf8');assert(!/powerKey|电源键功能验证/.test(tpl));assert(source.includes('发现异常请关闭功能，恢复原厂策略，并建议上传运行日志。'));
+ assert(!fs.readFileSync('tools/package.py','utf8').includes('assets/power-key-check'));console.log('PASS challenge removed from UI/native gate/build/package, red warning exact');
 })().catch(e=>{console.error(e);process.exitCode=1});

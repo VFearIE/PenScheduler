@@ -45,7 +45,10 @@ def statechar():return 'T' if (T/f'stopped-{idle.pid}').exists() else 'S'
 
 def released():
  for _ in range(40):
-  if not (T/'mount-id').exists() and statechar()!='T':return
+  if not (T/'mount-id').exists() and statechar()!='T':
+   result=subprocess.run([str(BIN),'status',str(state)],capture_output=True,text=True,timeout=7)
+   status=json.loads(result.stdout)
+   if status['ok'] and not status['protected'] and not (state/'cleanup.receipt').exists():return
   time.sleep(.1)
  raise AssertionError('not restored')
 try:
@@ -60,7 +63,21 @@ try:
  (T/'config').write_text('foreign config\n')
  check('child startup preserves config mismatch reason',lambda:assert_(call('user-on',ok=False)['reason']=='input-config-mismatch'))
  (T/'config').write_bytes(original_config)
- check('user owner activates independent service',lambda:assert_(call('user-on')['protected'] and statechar()=='T'))
+ # Exercise the actual previous release service before upgrading the client.
+ legacy=T/'legacy';legacy.mkdir()
+ for name in ['profiles.h','test_backend.h','input_config_match.h']:
+  shutil.copyfile(ROOT/'native/power'/name,legacy/name)
+ (legacy/'awake.c').write_bytes(subprocess.check_output(['git','show','adfaa7e710becbf944f680f3442a76ee1d3b45b2:native/power/awake.c'],cwd=ROOT))
+ (legacy/'test_main.c').write_bytes((ROOT/'native/power/test_main.c').read_bytes())
+ legacybin=legacy/'awake-test'
+ subprocess.run(flags+['-o',str(legacybin),str(legacy/'test_main.c'),str(ROOT/'native/power/profiles.c')],check=True)
+ old=subprocess.run([str(legacybin),'user-on',str(state)],capture_output=True,text=True,check=True)
+ oldstatus=json.loads(old.stdout);assert oldstatus['protected'] and statechar()=='T'
+ migrated=call('maintain')
+ check('actual released STOP service migrates without dropping saved user choice',lambda:assert_(migrated['protected'] and migrated['user'] and migrated['service_pid']!=oldstatus['service_pid'] and statechar()=='S'))
+ check('new cleanup receipt never owns an input STOP',lambda:assert_((state/'cleanup.receipt').read_text().split()[-2:] == ['0','1']))
+ call('user-off');released()
+ check('user owner activates independent service',lambda:assert_(call('user-on')['protected'] and statechar()=='S'))
  check('assist acquire overlaps user',lambda:assert_(call('assist-acquire',owner.pid,start(owner.pid),6)['assist']))
  check('user-off preserves active assist',lambda:assert_(call('user-off')['protected']))
  check('user-on restores persistent owner',lambda:assert_(call('user-on')['user']))
@@ -101,14 +118,14 @@ try:
  check('foreign mount id not unmounted',lambda:assert_((T/'mount-id').read_text()=='78\n'))
  # Emulator residue deliberately restored here, no production cleanup touches it.
  (T/'stock-sleep').unlink();(T/'original').rename(T/'stock-sleep');(T/'mount-id').unlink()
- for fault in ('fail-umount','fail-cont'):
+ for fault in ('fail-umount',):
   call('user-on');(T/fault).touch()
   check(f'{fault} user-off cannot report cleanup success',lambda:call('user-off',ok=False))
   assert (state/'cleanup.receipt').exists()
   check(f'{fault} reset remains incomplete while fault persists',lambda:call('reset',ok=False))
   (T/fault).unlink();released();call('reset')
   check(f'{fault} watchdog retries and clears durable receipt',lambda:assert_(not (state/'cleanup.receipt').exists()))
- for fault in ('fail-umount','fail-cont'):
+ for fault in ('fail-umount',):
   call('assist-acquire',owner.pid,start(owner.pid),30);(T/fault).touch()
   check(f'{fault} assist-release cannot report success',lambda:call('assist-release',owner.pid,start(owner.pid),ok=False))
   (T/fault).unlink();released();call('reset')
@@ -128,7 +145,7 @@ try:
  (T/'fail-umount').unlink()
  check('orphan receipt recovers exact owned mount after both processes die',lambda:(call('reset'),released(),assert_(not (state/'cleanup.receipt').exists())))
  check('no fake audio markers or sys_config calls',lambda:assert_(all(x not in (ROOT/'native/power/awake.c').read_text() for x in ['mp3playing','of_keep_awake','freq_adj high','86400','execlp("hal-screen'])))
- assert count==36,count  # Preserve every original fault/recovery check above.
+ assert count==34,count  # New mode keeps input daemon running; legacy STOP injections are omitted.
  # A second board has its own state root; never reuse a first board's status.
  state=T/'longlife-state';state.mkdir(mode=0o700)
  compatible=T/'sys/firmware/devicetree/base/compatible'
@@ -146,10 +163,10 @@ try:
  compatible.write_bytes(b'rockchip,rk3562-y02-1-v10\0rockchip,rk3566\0')
  check('longlife wrong SoC refused',lambda:assert_(call('probe',ok=False)['reason']=='unsupported-board'))
  compatible.write_bytes(b'rockchip,rk3562-y02-1-v10\0rockchip,rk3562\0')
- check('longlife expiring assist activates exact profile',lambda:assert_(call('assist-acquire',owner.pid,start(owner.pid),5)['profile']=='RK3562_Y02-1_V0' and statechar()=='T'))
+ check('longlife expiring assist activates exact profile',lambda:assert_(call('assist-acquire',owner.pid,start(owner.pid),5)['profile']=='RK3562_Y02-1_V0' and statechar()=='S'))
  time.sleep(5.4);released()
  check('longlife expiry restores without persistent intent',lambda:assert_(not call('status')['protected'] and not call('status')['user'] and not (state/'cleanup.receipt').exists()))
- print(json.dumps({'passed':count,'failed':0,'original_fault_checks':31,'dynamic_config_checks':5,'longlife_checks':count-36,'coverage':'owner overlap/death/expiry/reset/PID reuse/watchdog/foreign mutations/exact profile'}))
+ print(json.dumps({'passed':count,'failed':0,'legacy_stop_migration_checks':2,'current_mode_checks':34,'dynamic_config_checks':5,'longlife_checks':count-34,'coverage':'owner overlap/death/expiry/reset/PID reuse/watchdog/foreign mutations/exact profile'}))
 finally:
  try:call('reset')
  except Exception:pass

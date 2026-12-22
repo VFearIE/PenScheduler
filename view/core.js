@@ -50,7 +50,7 @@ function dataPath() {
 }
 function quote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'" }
 async function save(dir, file, text) {
-    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','sleep_mode','sleep_seen','sleep_key_verified','pen_tip_mode','pen_tip_seen','reset.pending','upload.json'].includes(file)) return false
+    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','sleep_mode','sleep_seen','pen_tip_mode','pen_tip_seen','reset.pending','upload.json'].includes(file)) return false
     const path = dir + '/' + file
     const tmp = path + '.new.' + Date.now()
     return await sh('umask 077; mkdir -p '+dir+' && [ ! -d '+path+' ] && [ ! -L '+path+' ] && (set -C; printf %s ' + quote(text) + ' > ' + tmp + ') && mv -f ' + tmp + ' ' + path + ' && echo SAVED') === 'SAVED'
@@ -89,8 +89,8 @@ const FPSCTL_CODE_MD5 = '58405d5e55a0c65bd5d59cbf36c58736'
 const NATIVE_UNSUPPORTED = '当前固件的原生调帧布局尚未验证，已停用调帧和自动恢复以保护桌面。可上传诊断信息；X3S 尚无本版实机验证。'
 const SILENT_UNSUPPORTED = '未找到已适配且唯一可控的板载扬声器线路，未更改设备音频状态。'
 const SILENT_WARNING = '无声模式会禁用词典笔的板载扬声器：即使误触把音量调高，也不会从扬声器放出声音；蓝牙和有线耳机链路仍按原系统输出，只处理板载扬声器。开启后设置会永久保存，并可随开机保持设置自动恢复。'
-const SLEEP_WARNING = '禁用原厂系统休眠后，将阻止已适配固件的自动降暗、息屏降频、Wi-Fi和蓝牙休眠、系统深睡及休眠后的自动关机策略，让设备持续运行，适合音乐播放、蓝牙耳机和远程协助。该开关启用表示禁用原厂休眠，选择会永久保存并在开机后恢复；关闭后恢复本应用接管前的策略。'
-const SLEEP_WARNING_RED = '禁用系统休眠后，息屏状态下将会禁用Home键，此为正常现象，不影响使用电源键唤醒屏幕，不影响亮屏下使用Home键，在禁用系统休眠前，请您确认您的设备电源键物理上没有损坏/缺失，否则可能导致无法唤醒屏幕，若您的电源键损坏，一定不要使用该功能！否则可能导致无法唤醒屏幕！'
+const SLEEP_WARNING = '禁用原厂系统休眠后，设备仍按原设置自动降暗和息屏，电源键、Home和笔头唤醒继续由原厂处理；本功能只阻止已适配固件在息屏后的自动深睡及其断网、蓝牙下电和关机流程，让后台服务继续运行。适合音乐播放、蓝牙耳机和远程协助。选择会保存并在开机后恢复，关闭后解除本应用的深睡门控。'
+const SLEEP_WARNING_RED = '发现异常请关闭功能，恢复原厂策略，并建议上传运行日志。'
 const SILENT_WARNING_RED = '仍然存在部分未经测试的设备，在用于正式场景前，强烈建议您确认该功能是否能够正常工作，以免造成不必要的损失'
 let _nativeSafety = {ready:false,allowed:false,blocked:true,cls:'未知',board:'',falconMd5:'',reason:'uninitialized',message:'尚未完成设备与引擎身份检查。'}
 let _nativeEpoch = 0

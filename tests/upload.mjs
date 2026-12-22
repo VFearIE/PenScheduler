@@ -36,7 +36,7 @@ async function test(reject){
    if(cmd.includes('echo OK='))return 'OK=1\nPP=1\nCU=1'
    return ''
  }
- const env={...lib,require:()=>({Shell:{execAsync:async cmd=>({output:route(cmd)})}}),UPLOAD_SECRET:'fake',aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',console,setInterval,clearInterval,setTimeout,clearTimeout}
+ const env={...lib,require:()=>({Shell:{execAsync:async cmd=>({output:route(cmd)})}}),UPLOAD_SECRET:'fake',aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',statusSpeakerOffImg:'',statusSpeakerOnImg:'',statusSleepOffImg:'',statusSleepOnImg:'',statusTipOffImg:'',statusTipOnImg:'',console,setInterval,clearInterval,setTimeout,clearTimeout}
  vm.runInNewContext(source+'\nthis.initialize=initNativeSafety;this.safety=nativeSafety',env)
  await env.initialize('RK3562_Y02_V0')
  assert.equal(env.safety().blocked,false)

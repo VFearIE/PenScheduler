@@ -107,7 +107,7 @@
             this.diagnosticEvent('upload.begin',{stage:'collect'})
             if(typeof journalFor==='function')try{await journalFor(this).init()}catch(_){}
             this.stage='8%';this.show('wait','准备诊断信息','采集适配数据并测试两档负载，请保持屏幕静止。')
-            const info=await collectInfo(sh,()=>!this.dead && this.session===epoch,deadline,{runtime:true,dir,audioAdaptation:true,uiSnapshot:{source:'ui_snapshot',status:this.silentAvailable?(this.silent?'blocked':'ready'):(this.silentState==='暂不支持'?'unsupported':'error'),error:this.silentAvailable?undefined:(this.silentState==='暂不支持'?'unsupported':'command')}})
+            const info=await collectInfo(sh,()=>!this.dead && this.session===epoch,deadline,{runtime:true,dir,audioAdaptation:true,enhancementAdaptation:true,enhancementSnapshot:{source:'ui_snapshot',sleep:{enabled:this.sleepEnabled,available:this.sleepAvailable,state:this.sleepState},pen_tip:{enabled:this.penTipEnabled,available:this.penTipAvailable,state:this.penTipState}},uiSnapshot:{source:'ui_snapshot',status:this.silentAvailable?(this.silent?'blocked':'ready'):(this.silentState==='暂不支持'?'unsupported':'error'),error:this.silentAvailable?undefined:(this.silentState==='暂不支持'?'unsupported':'command')}})
             if(this.session!==epoch){this.diagnosticEvent('upload.cancel',{stage:'collect'});this.dismiss();return}
             info.app.version=APP_VERSION;info.client_time=new Date().toISOString()
             this.message='正在自动测试 10 档和 60 档，请保持屏幕静止。'
