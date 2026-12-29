@@ -1,3 +1,7 @@
+import statusTouchOffImg from '../../../images/status-touch-off.png'
+import statusTouchOnImg from '../../../images/status-touch-on.png'
+import touchGainOffImg from '../../../images/touch-gain-off.png'
+import touchGainOnImg from '../../../images/touch-gain-on.png'
 import aboutIconImg from '../../../images/about_icon.png'
 import speakerMutedImg from '../../../images/speaker-muted.png'
 import speakerOpenImg from '../../../images/speaker-open.png'
@@ -12,10 +16,12 @@ import statusSleepOffImg from '../../../images/status-sleep-off.png'
 import statusSleepOnImg from '../../../images/status-sleep-on.png'
 import statusTipOffImg from '../../../images/status-tip-off.png'
 import statusTipOnImg from '../../../images/status-tip-on.png'
-import { collectInfo, hmacSha256, toHex, utf8, probeFps } from '../../lib/report.js'
+import { prepareUploadBytes, sha256Async, hmacSha256Async } from '../../lib/upload-work.js'
+import { collectEvidenceInfo, fitEvidenceUpload } from '../../lib/evidence.js'
+import { collectInfo, sha256, hmacSha256, toHex, utf8, probeFps } from '../../lib/report.js'
 
 const APP_VERSION = '__VERSION__'
-const RELEASE = '2026-12-25'
+const RELEASE = '2027-01-01'
 const LEVELS = [60,48,45,30,20,10]
 const DESKTOP_RELOAD_WARNING = '请不要在单次开机生命周期内频繁使用该功能，若重载桌面超过6次，将会引发词典笔整机重启'
 const HINT = '上传前可补充说明或取消'
@@ -26,7 +32,6 @@ const SOCKET = '/var/run/miniapp-dbg.socket'
 const TARGET = 'http://localhost/setRenderConfig'
 const MODES = [{id:'auto',name:'自动识别',tip:'根据设备方向调整'}, {id:'landscape',name:'横屏模式',tip:'左右滑动，适合词典笔'}, {id:'portrait',name:'竖屏模式',tip:'上下滑动，适合长屏设备'}]
 const CONFIRM = {
-    clean:['清理旧日志？','仅清理已轮转的 YD_PEN_APP 日志，保留当前日志和其他应用文件。'],
     reboot:['重启设备？','未保存的内容可能丢失。确认后立即重启。'],
     softReboot:['重载桌面？','软重启会重载词典笔桌面，但不会引起整机重启，如果您不知道它的用途，请不要使用该功能'],
     poweroff:['关闭设备？','确认后立即关机，需按电源键重新开机。'],
@@ -50,7 +55,7 @@ function dataPath() {
 }
 function quote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'" }
 async function save(dir, file, text) {
-    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','sleep_mode','sleep_seen','pen_tip_mode','pen_tip_seen','reset.pending','upload.json'].includes(file)) return false
+    if (!dir || !['target_fps','ann_seen','layout_mode','model_mode','model_route_v110','extreme_mode','silent_mode','silent_seen','sleep_mode','sleep_seen','pen_tip_mode','pen_tip_seen','touch_gain_seen','touch_gain_mode','touch_gain_factor','touch-boot.sh','reset.pending','upload.json'].includes(file)) return false
     const path = dir + '/' + file
     const tmp = path + '.new.' + Date.now()
     return await sh('umask 077; mkdir -p '+dir+' && [ ! -d '+path+' ] && [ ! -L '+path+' ] && (set -C; printf %s ' + quote(text) + ' > ' + tmp + ') && mv -f ' + tmp + ' ' + path + ' && echo SAVED') === 'SAVED'
@@ -238,14 +243,6 @@ function readings(raw) {
     }
     return {cores,b,gpu}
 }
-function sizeText(kb) { return kb >= 1024 ? (kb/1024).toFixed(1)+' MB' : kb+' KB' }
-const LOG_FILES = 'for f in /userdata/applog/YD_PEN_APP.log.[0-9]*; do [ -f "$f" ] && [ ! -L "$f" ] || continue; case "${f##*/YD_PEN_APP.log.}" in *[!0-9]*) continue;; esac; '
-async function logKB() {
-    const r = await sh('[ -d /userdata/applog ] || exit 1; '+LOG_FILES+'du -k "$f" || exit 1; done; echo END')
-    if (!r.endsWith('END')) return null
-    return r.split('\n').reduce((t,s)=> t + (parseInt(s,10)||0),0)
-}
-
 // Count completed output repaints with new damage. Ignore idle-loop vblanks.
 const MOTION_SAMPLE=`
 if [ -S /var/run/wayland-0 ] && command -v timeout >/dev/null && command -v weston-debug >/dev/null; then

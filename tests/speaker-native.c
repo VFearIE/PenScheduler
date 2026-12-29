@@ -17,7 +17,13 @@
 #include <sys/un.h>
 #include <unistd.h>
 #include <sound/asound.h>
+#include <dirent.h>
+#include <stdlib.h>
 
+static char *mock_realpath(const char *, char *);
+static DIR *mock_opendir(const char *);
+static struct dirent *mock_readdir(DIR *);
+static int mock_closedir(DIR *);
 static int mock_open(const char *, int, ...);
 static int mock_close(int);
 static int mock_ioctl(int, unsigned long, ...);
@@ -36,6 +42,10 @@ static uid_t mock_geteuid(void);
 static int mock_puts(const char *);
 static int mock_clock_gettime(clockid_t, struct timespec *);
 static int mock_sigaction(int, const struct sigaction *, struct sigaction *);
+#define realpath mock_realpath
+#define opendir mock_opendir
+#define readdir mock_readdir
+#define closedir mock_closedir
 #define open mock_open
 #define close mock_close
 #define ioctl mock_ioctl
@@ -63,12 +73,15 @@ struct mock_card {
     char control[44];
     const char *items[11];
     unsigned int count, type, access, nitems, value, numid;
-    int owner;
+    unsigned int iface, device, subdevice, index;
+    int owner, extra_amp, list_fault, open_error, info_error;
 };
 static struct mock_card cards[32];
-static int handles[256], next_handle;
+static int handles[8192], next_handle;
+static int handle_total, handle_live, handle_peak;
 static const char *compatible;
-static unsigned char saved_bytes[256], next_bytes[256];
+static size_t compatible_length; /* Optional complete DT NUL-separated payload. */
+static unsigned char saved_bytes[1024], next_bytes[1024];
 static size_t saved_length, next_length;
 static int saved_exists, writes, locks, reads, info_calls, unlinks;
 static int fail_lock, fail_write, bad_readback, fail_bind;
@@ -78,14 +91,56 @@ static unsigned int expected_previous;
 static char output[32];
 static int health_script, health_step, driver_dead, status_reply;
 static int64_t fake_ms;
+struct topology_file { char path[512]; unsigned char bytes[300]; size_t length; };
+struct topology_link { char path[512], target[512]; };
+static struct topology_file topology_files[32];
+static struct topology_link topology_links[16];
+static unsigned int topology_file_count, topology_link_count, topology_dir_step;
+static size_t topology_offsets[8192];
+static const char *topology_entries[8];
+static int topology_dir_available, topology_dir_repeat, topology_dir_error;
+static const char *topology_denied, *topology_read_failed;
+static int topology_open_errno, topology_read_errno;
+static size_t topology_read_chunk;
+static char *mock_realpath(const char *path, char *resolved)
+{
+    for (unsigned int i=0;i<topology_link_count;i++) if (!strcmp(path,topology_links[i].path)) {
+        strcpy(resolved,topology_links[i].target); return resolved;
+    }
+    errno=ENOENT; return NULL;
+}
+static DIR *mock_opendir(const char *path)
+{
+    assert(!strcmp(path,"/sys/bus/i2c/devices")); topology_dir_step=0;
+    if (!topology_dir_available) { errno=ENOENT; return NULL; }
+    return (DIR *)(uintptr_t)1;
+}
+static struct dirent *mock_readdir(DIR *directory)
+{
+    assert(directory==(DIR *)(uintptr_t)1);
+    static struct dirent entry;
+    const char *name=topology_dir_repeat?"i2c-3":topology_entries[topology_dir_step];
+    if (!name) { errno=topology_dir_error?EIO:0; return NULL; }
+    topology_dir_step++; memset(&entry,0,sizeof(entry)); strcpy(entry.d_name,name); return &entry;
+}
+static int mock_closedir(DIR *directory)
+{ assert(directory==(DIR *)(uintptr_t)1); return 0; }
+
 
 static void reset(const char *board)
 {
     memset(cards, 0, sizeof(cards));
     memset(handles, 0, sizeof(handles));
     memset(saved_bytes, 0, sizeof(saved_bytes));
+    topology_file_count=topology_link_count=0; topology_dir_available=0;
+    topology_dir_repeat=topology_dir_error=0; topology_denied=NULL; topology_read_chunk=0;
+    topology_read_failed=NULL; topology_open_errno=EACCES; topology_read_errno=EIO;
+    memset(topology_entries,0,sizeof(topology_entries));
+    memset(topology_offsets,0,sizeof(topology_offsets));
     compatible = board;
+    compatible_length = 0;
     next_handle = 10;
+    handle_total=handle_live=handle_peak=0;
     saved_length = next_length = 0;
     saved_exists = writes = locks = reads = info_calls = unlinks = 0;
     fail_lock = fail_write = bad_readback = fail_bind = 0;
@@ -104,6 +159,7 @@ static void amp(unsigned int card)
     c->items[0] = "Disable"; c->items[1] = "Enable";
     c->count = 1; c->nitems = 2; c->type = SNDRV_CTL_ELEM_TYPE_ENUMERATED;
     c->access = SNDRV_CTL_ELEM_ACCESS_READ | SNDRV_CTL_ELEM_ACCESS_WRITE;
+    c->iface = SNDRV_CTL_ELEM_IFACE_MIXER;
     c->value = 1; c->numid = card ? 4 : 52;
 }
 
@@ -121,13 +177,20 @@ static void rk(unsigned int card, const char *id)
 
 static int alloc_handle(int kind)
 {
-    assert(next_handle < 256);
+    assert(next_handle < 8192);
+    handle_total++; handle_live++;
+    if(handle_live>handle_peak)handle_peak=handle_live;
     handles[next_handle] = kind;
     return next_handle++;
 }
 
 static int mock_open(const char *path, int flags, ...)
 {
+    if (topology_denied && !strcmp(topology_denied,path)) { errno=topology_open_errno; return -1; }
+    for (unsigned int i=0;i<topology_file_count;i++) if (!strcmp(path,topology_files[i].path)) {
+        assert(!(flags & (O_WRONLY|O_RDWR)));
+        return alloc_handle(-100-(int)i);
+    }
     if (!strcmp(path, "/proc/device-tree/compatible")) return alloc_handle(-1);
     if (!strcmp(path, SAVED)) {
         assert((flags & O_NOFOLLOW) && !(flags & O_WRONLY));
@@ -137,8 +200,10 @@ static int mock_open(const char *path, int flags, ...)
     } else {
         unsigned int card; int n = 0;
         if (sscanf(path, "/dev/snd/controlC%u%n", &card, &n) == 1 &&
-            !path[n] && card < 32 && cards[card].id[0])
-            return alloc_handle((int)card + 1);
+            !path[n] && card < 32) {
+            if (cards[card].open_error) { errno=cards[card].open_error; return -1; }
+            if (cards[card].id[0]) return alloc_handle((int)card + 1);
+        }
     }
     errno = ENOENT;
     return -1;
@@ -150,6 +215,7 @@ static int mock_close(int fd)
     int card = handles[fd] - 1;
     if (card >= 0 && cards[card].owner == fd) cards[card].owner = 0;
     handles[fd] = 0;
+    handle_live--;
     return 0;
 }
 
@@ -162,8 +228,24 @@ static int mock_ioctl(int fd, unsigned long op, ...)
     struct mock_card *c = &cards[card];
     if (driver_dead) { errno = ENODEV; return -1; }
     if (op == SNDRV_CTL_IOCTL_CARD_INFO) {
+        if (c->info_error) { errno=c->info_error; return -1; }
         struct snd_ctl_card_info *info = arg;
         memcpy(info->id, c->id, sizeof(info->id)); info->card = card;
+        return 0;
+    }
+    if (op == SNDRV_CTL_IOCTL_ELEM_LIST) {
+        struct snd_ctl_elem_list *list=arg;
+        if(c->list_fault==1) { errno=EIO; return -1; }
+        list->count=c->extra_amp?2:1;
+        if(c->list_fault==2) { list->count=257; list->used=256; return 0; }
+        if(c->list_fault==3) { list->used=0; return 0; }
+        list->used=list->count;
+        assert(list->space>=list->used);
+        memset(list->pids,0,sizeof(*list->pids)*list->used);
+        for(unsigned int i=0;i<list->used;i++) {
+            list->pids[i].iface=SNDRV_CTL_ELEM_IFACE_MIXER;
+            strcpy((char *)list->pids[i].name,i?"aw_dev_1_switch":"aw_dev_0_switch");
+        }
         return 0;
     }
     if (op == SNDRV_CTL_IOCTL_ELEM_INFO) {
@@ -174,6 +256,10 @@ static int mock_ioctl(int fd, unsigned long op, ...)
         unsigned int item = info->value.enumerated.item;
         if (item >= c->nitems) return -1;
         info->id.numid = c->numid;
+        if (!strcmp(c->control, "aw_dev_0_switch")) {
+            info->id.iface = c->iface; info->id.device = c->device;
+            info->id.subdevice = c->subdevice; info->id.index = c->index;
+        }
         info->type = c->type; info->count = c->count; info->access = c->access | (c->owner == fd ? SNDRV_CTL_ELEM_ACCESS_OWNER : 0);
         info->value.enumerated.items = c->nitems;
         memset(info->value.enumerated.name, 0, sizeof(info->value.enumerated.name));
@@ -205,8 +291,18 @@ static int mock_ioctl(int fd, unsigned long op, ...)
 
 static ssize_t mock_read(int fd, void *bytes, size_t size)
 {
+    if (handles[fd] <= -100) {
+        struct topology_file *file=&topology_files[-100-handles[fd]];
+        if(topology_read_failed && !strcmp(file->path,topology_read_failed)) {
+            errno=topology_read_errno; return -1;
+        }
+        size_t n=file->length-topology_offsets[fd]; if(n>size)n=size;
+        if(topology_read_chunk && n>topology_read_chunk)n=topology_read_chunk;
+        memcpy(bytes,file->bytes+topology_offsets[fd],n); topology_offsets[fd]+=n; return (ssize_t)n;
+    }
     if (handles[fd] == -1) {
-        size_t n = strlen(compatible) + 1; if (n > size) n = size;
+        size_t n = compatible_length ? compatible_length : strlen(compatible) + 1;
+        if (n > size) n = size;
         memcpy(bytes, compatible, n); return (ssize_t)n;
     }
     if (handles[fd] == -2) {
@@ -330,9 +426,14 @@ static int select_route(struct snd_ctl_elem_id *route)
     return open_route(route);
 }
 
+#ifdef SPEAKER_COMPAT117
+static int existing_native_tests(void)
+#else
 int main(void)
+#endif
 {
-    const char *const boards[] = { "rockchip,rk3562-y02-v10", "rockchip,rk3566-almond-v2", "rockchip,rk3562-y02-1-v10" };
+    const char *const boards[] = { "rockchip,rk3562-y02-v10", "rockchip,rk3566-almond-v2",
+        "rockchip,rk3562-y02-1-v10" };
     struct snd_ctl_elem_id route;
     unsigned int previous;
     for (unsigned int b = 0; b < sizeof(boards) / sizeof(boards[0]); b++) {
@@ -355,7 +456,7 @@ int main(void)
         assert(run("hold") == 2 && !writes);
         reset(boards[b]); amp(1); strcpy(cards[1].control, "Speaker & Headphone");
         assert(run("hold") == 2 && !writes);
-        for (unsigned int invalid = 0; invalid < 8; invalid++) {
+        for (unsigned int invalid = 0; invalid < 12; invalid++) {
             reset(boards[b]); amp(1);
             switch (invalid) {
             case 0: cards[1].items[0] = "OFF"; break;
@@ -366,6 +467,10 @@ int main(void)
             case 5: cards[1].count = 2; break;
             case 6: cards[1].access = SNDRV_CTL_ELEM_ACCESS_READ; break;
             case 7: cards[1].access = SNDRV_CTL_ELEM_ACCESS_WRITE; break;
+            case 8: cards[1].iface = SNDRV_CTL_ELEM_IFACE_PCM; break;
+            case 9: cards[1].device = 1; break;
+            case 10: cards[1].subdevice = 1; break;
+            case 11: cards[1].index = 1; break;
             }
             assert(run("hold") == 2 && !writes && !locks);
         }
@@ -373,7 +478,7 @@ int main(void)
             reset(boards[b]); amp(1); rk(0, "rockchiprk817co");
             cards[1].value = expected_previous = initial;
             assert(run("hold") == 0);
-            assert(locks == 1 && writes == 2 && rival_denied == 2);
+            assert(locks == 1 && writes == (initial ? 2 : 1) && rival_denied == 2);
             assert(cards[1].value == initial && !cards[1].owner);
             assert(cards[0].value == 3 && !cards[0].owner);
             assert(answers[0] == '1' && answers[1] == '1' && !saved_exists);
@@ -454,15 +559,17 @@ int main(void)
             assert(saved_route(&previous) == -1);
         }
     }
-    for (int fault=1; fault<=6; fault++) {
-        reset(boards[0]); amp(1); expected_previous=1; health_script=fault;
-        int outcome=run("hold");
-        if (fault >= 4) {
-            assert(outcome == 1 && saved_exists && cards[1].value == 0 && writes == 1);
-        } else {
-            assert(outcome == 0 && !saved_exists && cards[1].value == 1);
-            assert(writes == (fault == 1 ? 3 : 2));
-            assert(locks == (fault == 2 || fault == 3 ? 2 : 1));
+    for (unsigned int b = 0; b < sizeof(boards) / sizeof(boards[0]); b++) {
+        for (int fault=1; fault<=6; fault++) {
+            reset(boards[b]); amp(1); expected_previous=1; health_script=fault;
+            int outcome=run("hold");
+            if (fault >= 4) {
+                assert(outcome == 1 && saved_exists && cards[1].value == 0 && writes == 1);
+            } else {
+                assert(outcome == 0 && !saved_exists && cards[1].value == 1);
+                assert(writes == (fault == 1 ? 3 : 2));
+                assert(locks == (fault == 2 || fault == 3 ? 2 : 1));
+            }
         }
     }
     reset(boards[0]); amp(1); assert(select_route(&route) >= 0);
@@ -492,6 +599,34 @@ int main(void)
     assert(run("restore") == 1 && !writes);
     reset("rockchip,rk3562-y02-1-v10-unknown"); amp(0);
     assert(run("hold") == 2 && !writes && !locks);
+
+    /* Persisted enum values for existing boards must remain stable. */
+    assert(BOARD_OTHER == 0 && BOARD_ORANGE == 1 && BOARD_X7 == 2 &&
+           BOARD_P5 == 3 && BOARD_X7_LONG == 4 && BOARD_SPACE_ONE == 5);
+    static const char space_dt[] = "rockchip,rk3562-y03-v10\0rockchip,rk3562";
+    reset(space_dt); compatible_length = sizeof(space_dt); amp(0);
+    int space_fd = select_route(&route);
+    assert(space_fd < 0 && !writes && !locks); /* Space requires topology. */
+    static const char later_space_dt[] = "other,board\0rockchip,rk3562-y03-v10";
+    reset(later_space_dt); compatible_length = sizeof(later_space_dt); amp(0);
+    assert(run("hold") == 2 && !writes && !locks);
+    reset("rockchip,rk3562-y03-v10"); compatible_length = strlen(compatible); amp(0);
+    assert(run("hold") == 2 && !writes && !locks); /* Missing NUL. */
+    const char *const unknown_space[] = { "rockchip,rk3562-y03-v10-unknown",
+        "rockchip,rk3562-y03-v1", "rockchip,rk3562" };
+    for (unsigned int b = 0; b < sizeof(unknown_space) / sizeof(unknown_space[0]); b++) {
+        reset(unknown_space[b]); amp(0);
+        assert(run("hold") == 2 && !writes && !locks);
+    }
+    /* Board identity is part of the saved baseline in both directions. */
+    for (unsigned int b = 0; b < 3; b++) {
+        reset(boards[b]); amp(0);
+        assert(select_route(&route) >= 0 && save_route(1) == 0);
+        compatible = "rockchip,rk3562-y03-v10";
+        assert(select_route(&route) < 0 && !writes && !locks && saved_exists);
+        compatible = boards[b];
+        assert(select_route(&route) >= 0 && saved_route(&previous) == 1);
+    }
 
     /* Original Orange's card-0 fast path is intentionally preserved even
      * without later SPK detection and in the presence of another RK817. */

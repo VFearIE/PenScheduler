@@ -1,0 +1,10 @@
+const fs=require('fs'),assert=require('assert/strict');
+const t=fs.readFileSync('view/template.html','utf8'),r=fs.readFileSync('src/lib/report.js','utf8');
+assert(t.includes('诊断证据。不会采集IMEI、SN、序列号等个人敏感信息。</text>'));
+const command=r.match(/echo @GROUP=input\n([\s\S]*?)\nfor p in/)[1];
+assert(command.includes("grep -E '^(I:|N: Name=|H: Handlers=|B:"));
+const cp=require('child_process');const sample='I: Bus=0018 Vendor=1234\nN: Name="Touchscreen"\nP: Phys=i2c/serial-private\nS: Sysfs=/devices/private-sn\nU: Uniq=IMEI_PRIVATE_FIXTURE\nH: Handlers=event4\nB: EV=b\nB: KEY=400\n';
+const filtered=cp.execFileSync('/bin/sh',['-c',"grep -E '^(I:|N: Name=|H: Handlers=|B: (EV|KEY|REL|ABS|MSC|SW)=|$)'"],{input:sample,encoding:'utf8'});
+assert(!filtered.includes('PRIVATE_FIXTURE')&&!filtered.includes('private-sn')&&!filtered.includes('serial-private'));
+assert(filtered.includes('Touchscreen')&&filtered.includes('B: KEY=400'));
+console.log('PASS upload privacy sentence exact; legacy input summary excludes unique identifiers and physical paths while keeping technical capability fields');

@@ -1,4 +1,11 @@
-async function preparePenTip(dir){
+const _penTipPreparing=new Map()
+async function preparePenTip(dir,forReset=false){
+    if(typeof _awakeResetting!=='undefined'&&_awakeResetting.has(dir)&&!forReset)return false
+    if(_penTipPreparing.has(dir))return _penTipPreparing.get(dir)
+    const pending=preparePenTipFiles(dir);_penTipPreparing.set(dir,pending)
+    try{return await pending}finally{if(_penTipPreparing.get(dir)===pending)_penTipPreparing.delete(dir)}
+}
+async function preparePenTipFiles(dir){
     if(!/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/data$/.test(String(dir||'')))return false
     const base=dir.replace(/\/data$/,''),workspace=typeof $workspace==='string'?$workspace.replace(/\/+$/,''):''
     const sources=[workspace,base+'/a',base+'/b'].filter(p=>/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/[ab]$/.test(p)).map(quote).join(' ')
@@ -10,12 +17,26 @@ src=
 for p in ${sources}; do if [ -f "$p/assets/pen-tip-guard" ] && [ ! -L "$p/assets/pen-tip-guard" ]; then src=$p/assets/pen-tip-guard;break;fi;done
 [ -n "$src" ] || exit 1
 if [ -f ${quote(dir+'/assets/pen-tip-guard')} ] && cmp -s "$src" ${quote(dir+'/assets/pen-tip-guard')}; then chmod 700 ${quote(dir+'/assets/pen-tip-guard')} && echo READY;exit;fi
-cp "$src" ${quote(dir+'/assets/pen-tip-guard.next')} && chmod 700 ${quote(dir+'/assets/pen-tip-guard.next')} && mv -f ${quote(dir+'/assets/pen-tip-guard.next')} ${quote(dir+'/assets/pen-tip-guard')} && echo READY`)==='READY'
+cp "$src" ${quote(dir+'/assets/pen-tip-guard.next')} && chmod 700 ${quote(dir+'/assets/pen-tip-guard.next')} || exit 1
+restart=0
+if [ -x ${quote(dir+'/assets/pen-tip-guard')} ]; then
+ old=$(${quote(dir+'/assets/pen-tip-guard')} status ${quote(dir+'/pen-tip')} 2>/dev/null) || exit 1
+ case "$old" in *'"enabled":true'*)
+  stopped=$(${quote(dir+'/assets/pen-tip-guard')} stop ${quote(dir+'/pen-tip')} 2>/dev/null) || exit 1
+  case "$stopped" in *'"ok":true'*'"enabled":false'*) restart=1;; *) exit 1;; esac;;
+ esac
+fi
+mv -f ${quote(dir+'/assets/pen-tip-guard.next')} ${quote(dir+'/assets/pen-tip-guard')} || exit 1
+if [ "$restart" = 1 ]; then
+ started=$(${quote(dir+'/assets/pen-tip-guard')} start ${quote(dir+'/pen-tip')} 2>/dev/null) || exit 1
+ case "$started" in *'"ok":true'*'"enabled":true'*) ;; *) exit 1;; esac
+fi
+echo READY`)==='READY'
 }
 async function penTipRun(dir,action){
     const mapped={status:'status',probe:'probe',enable:'start',disable:'stop'}[action]
     if(!mapped||!dir)return {ok:false,available:false,enabled:false,reason:'invalid-action'}
-    if(!await preparePenTip(dir))return {ok:false,available:false,enabled:false,reason:'prepare-failed'}
+    if(!await preparePenTip(dir,action==='disable'))return {ok:false,available:false,enabled:false,reason:'prepare-failed'}
     try{
         const r=JSON.parse(await sh('timeout -k 1 6 '+quote(dir+'/assets/pen-tip-guard')+' '+mapped+' '+quote(dir+'/pen-tip')+' 2>/dev/null'))
         if(!r||typeof r.ok!=='boolean'||typeof r.enabled!=='boolean'||typeof r.available!=='boolean')throw Error('invalid')

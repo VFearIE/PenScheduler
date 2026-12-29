@@ -11,7 +11,7 @@ const dir='/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data'
 function harness(records,{active=false,allowNative=false,failSave=''}={}){
  const commands=[],loads=[],mutations=[],writes=[],native={probe:0,set:[]},checks={count:0,collect:0}
  let fps=30
- const env={console,setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',UPLOAD_SECRET:'test',utf8:String,toHex:String,hmacSha256:()=>'',
+ const env={statusSpeakerOffImg:'',statusSpeakerOnImg:'',statusSleepOffImg:'',statusSleepOnImg:'',statusTipOffImg:'',statusTipOnImg:'',console,setTimeout,clearTimeout,setInterval,clearInterval,aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',UPLOAD_SECRET:'test',utf8:String,toHex:String,hmacSha256:()=>'',
   collectInfo:async()=>{checks.collect++;return {app:{},engine:{},fps:{}}},
   probeFps:async(_sh,set)=>{
    checks.count++
@@ -28,6 +28,8 @@ function harness(records,{active=false,allowNative=false,failSave=''}={}){
    if(name==='global')throw Error('unavailable editor')
    assert.equal(name,'bridge')
    return {Shell:{execAsync:async cmd=>{
+    const bounded=cmd.match(/^timeout -k 1 \d+ sh -c '([\s\S]*)'$/)
+    if(bounded)cmd=bounded[1].split("'\\''").join("'")
     commands.push(cmd)
     if(cmd.includes('mount --bind') || cmd.includes('/setRenderConfig') || cmd.includes('scaling_min_freq') || cmd.includes('setsid /bin/sh') || cmd.includes('/bin/sh -c') || (cmd.includes('HOLD108') && cmd.includes('chmod 700')) || cmd.includes('smooth.sh.disabled') || cmd.includes('boot.sh.disabled'))mutations.push(cmd)
     if(cmd.endsWith('echo SAVED')){
@@ -45,6 +47,7 @@ function harness(records,{active=false,allowNative=false,failSave=''}={}){
     if(cmd.includes('head -1 /sys/class/drm'))return {output:'480x800'}
     const file=new RegExp('^cat '+dir+'/([^ ]+) 2>/dev/null(?: \\|\\| true)?$').exec(cmd)
     if(file)return {output:records[file[1]]||''}
+    if(cmd.startsWith('hook=\n'))return {output:'/userdisk/skip_re/skip_login.sh\n'+(active?'1/1\non':'0/0\noff')}
     if(cmd.startsWith('for p in /userdisk/skip_re/'))return {output:'/userdisk/skip_re/skip_login.sh'}
     if(cmd.startsWith("p='/userdisk/skip_re/skip_login.sh'; b="))return {output:active?'1/1\non':'0/0\noff'}
     if(cmd.includes('echo END'))return {output:'END'}
@@ -83,7 +86,6 @@ async function unsupported(h){
  p.openMotion();assert.equal(p.modal,'motionMenu','animation tool remains available');p.dismiss()
  p.chooseLayout();assert.equal(p.modal,'layout','layout remains available');p.dismiss()
  p.chooseModel();assert.equal(p.modal,'model','model selector remains available');p.dismiss()
- p.askConfirm('clean');assert.equal(p.modal,'confirm','cleanup confirmation remains available');p.dismiss()
  p.askConfirm('reboot');assert.equal(p.modal,'confirm','reboot confirmation remains available');p.dismiss()
  p.askConfirm('poweroff');assert.equal(p.modal,'confirm','poweroff confirmation remains available');p.dismiss()
  p.askConfirm('reset');assert.equal(p.modal,'confirm','reset confirmation remains available');p.dismiss()

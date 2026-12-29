@@ -5,6 +5,7 @@
 #define INPUT "/tmp/psawake-unit/input-event-daemon"
 #define CONFIG "/tmp/psawake-unit/config"
 #define HANDLE "/tmp/psawake-unit/handle"
+#define RECOVERY "/tmp/psawake-unit/recovery"
 #define POWER_TEST_GLOBAL "/tmp/psawake-unit/global.lock"
 static int test_mount(const char *,const char *,const char *,unsigned long,const void *);
 static int test_umount(const char *,int);

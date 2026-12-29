@@ -22,6 +22,9 @@
 #include <ctype.h>
 #include "profiles.h"
 #include "input_config_match.h"
+#include "sleep_process.h"
+#include "idle_capability.h"
+#include "template_identity.h"
 
 /* No stock sleep or display command is executed, even during rollback. */
 #ifndef POWER_TEST
@@ -31,6 +34,7 @@
 #define INPUT "/usr/bin/input-event-daemon"
 #define CONFIG "/etc/input-event-daemon.conf"
 #define HANDLE "/usr/bin/input-event-handle"
+#define RECOVERY "/usr/bin/system_post_wakeup"
 #else
 #include "test_backend.h"
 #endif
@@ -47,6 +51,12 @@ static char rootdir[PATH_MAX],exepath[PATH_MAX],bootid[64];
 static const char *reason="idle";
 static volatile sig_atomic_t stopping;
 static int prof=-1;
+static unsigned char actual_compatible[1024];
+static size_t actual_compatible_n;
+static char actual_compatible_hex[2049];
+#define CAPABILITY_PROFILE (-2)
+static unsigned char *cap_sleep,*cap_config;
+static size_t cap_sleep_n,cap_config_n;
 struct process {pid_t pid; unsigned long long start,dev,ino; char state;};
 struct owners {int user; pid_t pid; unsigned long long start; long long until;};
 struct tx {struct process idle; dev_t wrapper_dev; ino_t wrapper_ino; unsigned long mountid; int stop_intent,mount_intent; pid_t service; unsigned long long service_start;};
@@ -122,11 +132,37 @@ static int reviewed_input_config(const char *path,const unsigned char *reference
  free(bytes);close(fd);return ok;
 }
 static int board_profile(void){
- unsigned char compatible[1024];
- ssize_t n=readfile(SYS"/firmware/devicetree/base/compatible",compatible,sizeof compatible);
- if(n<=0)n=readfile(PROC"/device-tree/compatible",compatible,sizeof compatible);
- /* Exact length includes every NUL separator and the final terminator. */
- return n>0?stock_profile_match(compatible,(size_t)n):-1;
+ ssize_t n=readfile(SYS"/firmware/devicetree/base/compatible",actual_compatible,sizeof actual_compatible);
+ if(n<=0)n=readfile(PROC"/device-tree/compatible",actual_compatible,sizeof actual_compatible);
+ actual_compatible_n=n>0?(size_t)n:0;actual_compatible_hex[0]=0;
+ stock_identity_hex(actual_compatible,actual_compatible_n,actual_compatible_hex);
+ /* Exact approved identities always retain priority over template reuse. */
+ return stock_profile_match(actual_compatible,actual_compatible_n);
+}
+/* Read a bounded, root-owned ordinary file once; reject concurrent changes. */
+static int capability_read(const char *path,unsigned char **bytes,size_t *n,int script){
+ int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);if(fd<0)return 0;struct stat a,b;int ok=!fstat(fd,&a)&&S_ISREG(a.st_mode)&&a.st_uid==0&&!(a.st_mode&022)&&a.st_size>0&&a.st_size<=65536&&(!script||(a.st_mode&0100));
+ unsigned char *p=ok?malloc((size_t)a.st_size+1):NULL;if(!p)ok=0;
+ if(ok){ssize_t got=read(fd,p,(size_t)a.st_size+1);ok=got==a.st_size&&!fstat(fd,&b)&&a.st_size==b.st_size&&a.st_mtim.tv_sec==b.st_mtim.tv_sec&&a.st_mtim.tv_nsec==b.st_mtim.tv_nsec;
+  if(ok&&script)ok=(got>=10&&!memcmp(p,"#!/bin/sh\n",10))||(got>=11&&!memcmp(p,"#!/bin/ash\n",11));
+ }
+ close(fd);if(!ok){free(p);return 0;}*bytes=p;*n=(size_t)a.st_size;return 1;
+}
+static int capability_profile(void){
+ free(cap_sleep);free(cap_config);cap_sleep=cap_config=NULL;cap_sleep_n=cap_config_n=0;
+ reason="capability-sleep-file";if(!capability_read(STOCK,&cap_sleep,&cap_sleep_n,1))return 0;
+ reason="capability-config-file";if(!capability_read(CONFIG,&cap_config,&cap_config_n,0))return 0;
+ if(!power_idle_capability(cap_config,cap_config_n,&reason))return 0;
+ /* The handler and recovery are NOT executed or replaced by us. Their source
+  * is opaque; only require safe script files at the fixed stock boundaries. */
+ unsigned char *other=NULL;size_t n=0;reason="capability-handler-file";
+ if(!capability_read(HANDLE,&other,&n,1))return 0;free(other);
+ reason="capability-recovery-file";if(!capability_read(RECOVERY,&other,&n,1))return 0;free(other);
+ return 1;
+}
+static int save_profile_identity(void){
+ char b[2304];int n=snprintf(b,sizeof b,"PSAWID1 %s %d %s %s\n",bootid,prof,prof==CAPABILITY_PROFILE?"idle-capability":"exact",actual_compatible_hex);
+ return n>0&&(size_t)n<sizeof b&&atom("profile.identity",b);
 }
 static unsigned long mount_id(void){
 #ifdef POWER_TEST
@@ -148,8 +184,7 @@ static int running_sleep(void){
  while((e=readdir(d))){char *tail;long p=strtol(e->d_name,&tail,10);if(*tail||p<=1||p>INT_MAX||p==getpid())continue;
   char path[128],b[8192];snprintf(path,sizeof path,PROC"/%ld/cmdline",p);ssize_t n=readfile(path,b,sizeof b-1);
   if(n<0){if(errno!=ENOENT&&errno!=ESRCH){found=1;break;}continue;}b[n]=0;
-  for(ssize_t i=0;i<n;){const char *arg=b+i,*base=strrchr(arg,'/');base=base?base+1:arg;
-   if(!strcmp(base,"system_sleep_wakeup")||!strcmp(base,"power-original.sh")){found=1;break;}i+=(ssize_t)strlen(arg)+1;}
+  found=sleep_invocation(b,(size_t)n);
   if(found)break;
  }
  closedir(d);return found;
@@ -166,12 +201,16 @@ static int service_live(int *protected,int *profile,char *why,pid_t *pid){char b
  *pid=(pid_t)p;return procinfo(*pid,&current)&&current.start==start&&current.dev==dev&&current.ino==ino;}
 static void output(int ok,const char *why){struct owners o;readowners(&o);int protected=0,profile=prof;pid_t pid=0;char state[96]="idle";int live=service_live(&protected,&profile,state,&pid);
  if(live&&!strncmp(state,"cleanup-",8)){ok=0;if(!why)why=state;}
- if(!live){protected=0;pid=0;char pending[512];if(localread("cleanup.receipt",pending,sizeof pending)){ok=0;if(!why)why="cleanup-pending";}}printf("{\"ok\":%s,\"protected\":%s,\"user\":%s,\"assist\":%s,\"profile\":\"%s\",\"reason\":\"%s\",\"service_pid\":%ld}\n",ok?"true":"false",protected?"true":"false",o.user?"true":"false",owner_live(&o)?"true":"false",stock_profile_name(profile),why?why:(live?state:"idle"),(long)pid);}
-static int preflight(void){prof=board_profile();if(prof<0){reason="unsupported-board";return 0;}
+ if(!live){protected=0;profile=prof;pid=0;char pending[512];if(localread("cleanup.receipt",pending,sizeof pending)){ok=0;if(!why)why="cleanup-pending";}}printf("{\"ok\":%s,\"protected\":%s,\"user\":%s,\"assist\":%s,\"profile\":\"%s\",\"identity_match\":\"%s\",\"compatible_hex\":\"%s\",\"reason\":\"%s\",\"service_pid\":%ld}\n",ok?"true":"false",protected?"true":"false",o.user?"true":"false",owner_live(&o)?"true":"false",profile==CAPABILITY_PROFILE?"idle-capability":stock_profile_name(profile),profile==CAPABILITY_PROFILE?"idle-capability":stock_profile_match(actual_compatible,actual_compatible_n)>=0?"exact":"unmatched",actual_compatible_hex,why?why:(live?state:"idle"),(long)pid);}
+static int preflight(void){prof=board_profile();
  if(mount_id()!=0){reason="foreign-mount";return 0;}
- const struct stock_profile *p=&profiles[prof];if(!exact(STOCK,p->sleep,p->sleep_n)){reason="stock-sleep-mismatch";return 0;}
- if(!reviewed_input_config(CONFIG,p->config,p->config_n)){reason="input-config-mismatch";return 0;}
- if(!exact(HANDLE,p->handle,p->handle_n)){reason="input-handler-mismatch";return 0;}
+ int reviewed=0;
+ if(prof>=0){const struct stock_profile *p=&profiles[prof];
+  if(!exact(STOCK,p->sleep,p->sleep_n))reason="stock-sleep-mismatch";
+  else if(!reviewed_input_config(CONFIG,p->config,p->config_n))reason="input-config-mismatch";
+  else if(!exact(HANDLE,p->handle,p->handle_n))reason="input-handler-mismatch";else reviewed=1;
+ }
+ if(!reviewed){const char *exact_failure=prof>=0?reason:NULL;if(!capability_profile()){if(exact_failure)reason=exact_failure;return 0;}prof=CAPABILITY_PROFILE;}
  struct process idle;if(!find_idle(&idle)){reason="idle-daemon-missing-ambiguous-or-paused";return 0;}
  if(running_sleep()){reason="stock-sleep-already-running";return 0;}
  /* Existing low-frequency/manual-screen state is retained. Guard suppresses
@@ -228,12 +267,13 @@ static int watchdog(int fd){
 static void onstop(int s){(void)s;stopping=1;}
 static int install_guard(void){
  if(!preflight())return 0;
+ if(!save_profile_identity()){reason="profile-identity-save-failed";return 0;}
  if(!find_idle(&tx->idle)){reason="idle-daemon-missing-ambiguous-or-paused";return 0;}
  char wrapper[]="#!/bin/sh\n# PEN_SCHEDULER_AWAKE_115_IDLE_GUARD\n# Consume only stock Idle actions; preserve the daemon's input listeners.\nexit 0\n";
  if(!atom("sleep-gate.sh",wrapper)||fchmodat(rootfd,"sleep-gate.sh",0700,0)){reason="wrapper-write-failed";return 0;}
  struct stat s;if(fstatat(rootfd,"sleep-gate.sh",&s,AT_SYMLINK_NOFOLLOW)){reason="wrapper-stat-failed";return 0;}
  tx->wrapper_dev=s.st_dev;tx->wrapper_ino=s.st_ino;
- if(mount_id()!=0||!exact(STOCK,profiles[prof].sleep,profiles[prof].sleep_n)){reason="stock-target-changed";return 0;}
+ if(mount_id()!=0||!(prof==CAPABILITY_PROFILE?exact(STOCK,cap_sleep,cap_sleep_n)&&exact(CONFIG,cap_config,cap_config_n):exact(STOCK,profiles[prof].sleep,profiles[prof].sleep_n))){reason="stock-target-changed";return 0;}
  char source[PATH_MAX];snprintf(source,sizeof source,"%s/sleep-gate.sh",rootdir);
  tx->mount_intent=1;if(!receipt_save()){tx->mount_intent=0;reason="transaction-save-failed";return 0;}
  if(mount(source,STOCK,NULL,MS_BIND,NULL)){tx->mount_intent=0;reason="sleep-gate-mount-failed";return 0;}
@@ -274,13 +314,18 @@ static int run_service(int readyfd){
  else{setstatus(0,reason);if(readyfd>=0){char failed[128];int n=snprintf(failed,sizeof failed,"N%s\n",reason);if(n>0&&(size_t)n<sizeof failed)write(readyfd,failed,(size_t)n);close(readyfd);readyfd=-1;}}
  while(installed&&!stopping){
   struct owners o;readowners(&o);if(!o.user&&!owner_live(&o))break;
-  if(!sameprocess(&tx->idle)||!owned_mount()){reason="guard-ownership-lost";break;}
-  struct process current;if(!procinfo(tx->idle.pid,&current)){reason="idle-daemon-exited";break;}
+  /* One identity snapshot per heartbeat; retain the 4s watchdog deadline. */
+  struct process current;
+  if(!procinfo(tx->idle.pid,&current)||current.start!=tx->idle.start||current.dev!=tx->idle.dev||current.ino!=tx->idle.ino||!owned_mount()){reason="guard-ownership-lost";break;}
+  if(prof==CAPABILITY_PROFILE){unsigned char *config=NULL;size_t cn=0;const char *why=NULL;
+   int safe=capability_read(CONFIG,&config,&cn,0)&&power_idle_capability(config,cn,&why);free(config);
+   if(!safe){reason="capability-config-changed";break;}
+  }
   if(write(channel[0],"H",1)!=1){reason="watchdog-lost";break;}
 #ifdef POWER_TEST
   if(access("/tmp/psawake-unit/service-hang",F_OK)==0){for(;;)pause_ms(100);}
 #endif
-  pause_ms(200);
+  pause_ms(1000);
  }
  setstatus(0,"cleanup-running");
  close(channel[0]);int status=0;int done=0;
@@ -336,7 +381,7 @@ int main(int argc,char **argv){
  if(!secure_root(argv[2])){puts("{\"ok\":false,\"protected\":false,\"reason\":\"unsafe-private-root\"}");return 3;}
  const char *action=argv[1];prof=board_profile();
  if(!strcmp(action,"status")){output(1,NULL);return 0;}
- if(!strcmp(action,"probe")){int ok=preflight();output(ok,ok?"reviewed-stock-profile":reason);return ok?0:4;}
+ if(!strcmp(action,"probe")){int ok=preflight();output(ok,ok?(prof==CAPABILITY_PROFILE?"reviewed-idle-capability":"reviewed-stock-profile"):reason);return ok?0:4;}
  int commandlock=lockfile("command.lock",0);if(commandlock<0){output(0,"command-lock-failed");return 5;}
  struct owners o;readowners(&o);int ok=0;
  if(!strcmp(action,"user-on")){

@@ -23,10 +23,13 @@ for name in ('sleep','config','handle'):
  match=re.search(r'static const unsigned char x_'+name+r'\[\] = \{([0-9,]+)\};',profile);assert match
  filename={'sleep':'__usr__bin__system_sleep_wakeup','config':'__etc__input-event-daemon.conf','handle':'__usr__bin__input-event-handle'}[name]
  (base/filename).write_bytes(bytes(map(int,match[1].split(','))))
-for name,src in [('stock-sleep','__usr__bin__system_sleep_wakeup'),('config','__etc__input-event-daemon.conf'),('handle','__usr__bin__input-event-handle')]:shutil.copyfile(base/src,T/name)
+for name,src in [('stock-sleep','__usr__bin__system_sleep_wakeup'),('config','__etc__input-event-daemon.conf'),('handle','__usr__bin__input-event-handle')]:
+ shutil.copyfile(base/src,T/name)
+ if name!='config':(T/name).chmod(0o700)
 p=T/'sys/firmware/devicetree/base';p.mkdir(parents=True);(p/'compatible').write_bytes(b'rockchip,rk3562-y02-v10\0rockchip,rk3562\0')
 p=T/'sys/devices/system/cpu/cpufreq/policy0';p.mkdir(parents=True);(p/'scaling_governor').write_text('performance\n')
 state=T/'state';state.mkdir(mode=0o700)
+(T/'recovery').write_bytes(b'#!/bin/sh\n# Never executed.\nexit 0\n');(T/'recovery').chmod(0o700)
 idle=subprocess.Popen([str(T/'input-event-daemon')]);owner=subprocess.Popen(['sleep','120'])
 start=lambda p:Path(f'/proc/{p}/stat').read_text().rsplit(')',1)[1].split()[19]
 count=0
@@ -156,17 +159,102 @@ try:
  check('longlife exact profile probe and output',lambda:assert_(call('probe')['profile']=='RK3562_Y02-1_V0'))
  for name in ('stock-sleep','config','handle'):
   target=T/name;original=target.read_bytes();target.write_bytes(original+b'\n')
-  check('longlife modified '+name+' refused',lambda:assert_(call('probe',ok=False)['reason']=={'stock-sleep':'stock-sleep-mismatch','config':'input-config-mismatch','handle':'input-handler-mismatch'}[name]))
+  check('longlife benign '+name+' variation uses capability',lambda:assert_(call('probe')['profile']=='idle-capability'))
   assert target.read_bytes()==original+b'\n';target.write_bytes(original)
  compatible.write_bytes(b'rockchip,rk3562-y02-1-v11\0rockchip,rk3562\0')
- check('longlife other firmware identity refused',lambda:assert_(call('probe',ok=False)['reason']=='unsupported-board'))
+ check('longlife new revision uses idle capability',lambda:assert_(call('probe')['identity_match']=='idle-capability'))
  compatible.write_bytes(b'rockchip,rk3562-y02-1-v10\0rockchip,rk3566\0')
- check('longlife wrong SoC refused',lambda:assert_(call('probe',ok=False)['reason']=='unsupported-board'))
+ check('longlife unrelated SoC uses same idle capability',lambda:assert_(call('probe')['identity_match']=='idle-capability'))
  compatible.write_bytes(b'rockchip,rk3562-y02-1-v10\0rockchip,rk3562\0')
  check('longlife expiring assist activates exact profile',lambda:assert_(call('assist-acquire',owner.pid,start(owner.pid),5)['profile']=='RK3562_Y02-1_V0' and statechar()=='S'))
  time.sleep(5.4);released()
  check('longlife expiry restores without persistent intent',lambda:assert_(not call('status')['protected'] and not call('status')['user'] and not (state/'cleanup.receipt').exists()))
- print(json.dumps({'passed':count,'failed':0,'legacy_stop_migration_checks':2,'current_mode_checks':34,'dynamic_config_checks':5,'longlife_checks':count-34,'coverage':'owner overlap/death/expiry/reset/PID reuse/watchdog/foreign mutations/exact profile'}))
+ longlife_checks=count-34
+ # Space One has independent state and exact input/sleep bytes. Never execute
+ # any embedded script: the production backend's mount operations are mocked.
+ space_start=count
+ state=T/'space-one-state';state.mkdir(mode=0o700)
+ compatible.write_bytes(b'rockchip,rk3562-y03-v10\0rockchip,rk3562\0')
+ stock={}
+ for name in ('sleep','config','handle'):
+  match=re.search(r'static const unsigned char space_one_'+name+r'\[\] = \{([0-9,]+)\};',profile);assert match
+  target='stock-sleep' if name=='sleep' else name
+  stock[target]=bytes(map(int,match[1].split(',')));(T/target).write_bytes(stock[target])
+ check('Space One exact probe and output',lambda:assert_(call('probe')['profile']=='RK3562_Y03_V0'))
+ for name in ('stock-sleep','config','handle'):
+  target=T/name;target.write_bytes(stock[name]+b'\n')
+  if(name in ('stock-sleep','handle')):
+   check('Space One benign '+name+' bytes use capability',lambda:assert_(call('user-on')['profile']=='idle-capability'))
+   call('user-off');released()
+  else:
+   check('Space One config formatting retains reviewed boundary',lambda:assert_(call('user-on')['profile']=='idle-capability'))
+   call('user-off');released()
+  assert not (T/'mount-id').exists() and not (state/'cleanup.receipt').exists()
+  assert not call('status')['user'] and target.read_bytes()==stock[name]+b'\n'
+  target.write_bytes(stock[name])
+ for label,bad in [('wrong SoC',b'rockchip,rk3562-y03-v10\0rockchip,rk3566\0'),('wrong revision',b'rockchip,rk3562-y03-v11\0rockchip,rk3562\0')]:
+  compatible.write_bytes(bad)
+  check('Space One '+label+' uses idle capability',lambda:assert_(call('probe')['identity_match']=='idle-capability'))
+ compatible.write_bytes(b'rockchip,rk3562-y03-v10\0rockchip,rk3562\0')
+ (T/'config').write_bytes(stock['config'].replace(b'KEYPAD_SLIDE:1 =',b'KEYPAD_SLIDE:2 ='))
+ check('Space One unknown switch rule refused',lambda:assert_(call('probe',ok=False)['reason']=='input-config-mismatch'))
+ (T/'config').write_bytes(stock['config'].replace(b'hyn_ts',b'sitronix_ts_spi'))
+ check('Space One alternate touch listener admitted structurally',lambda:assert_(call('probe')['profile']=='idle-capability'))
+ (T/'config').write_bytes(stock['config'])
+ for off in (60,1800):
+  values=iter((off-30,off,off+600))
+  dynamic=re.sub(rb'(?m)^\d+s =',lambda _:str(next(values)).encode()+b's =',stock['config'])
+  (T/'config').write_bytes(dynamic)
+  check('Space One dynamic Idle '+str(off)+' protects without STOP',lambda:assert_(call('user-on')['protected'] and statechar()=='S' and (state/'cleanup.receipt').read_text().split()[-2:]==['0','1']))
+  # The consume-only wrapper exits without replay and is the only bound file.
+  subprocess.run(['/bin/sh',str(T/'stock-sleep')],check=True,timeout=2)
+  call('user-off');released()
+  check('Space One dynamic Idle '+str(off)+' restores all exact bytes',lambda:assert_((T/'stock-sleep').read_bytes()==stock['stock-sleep'] and (T/'handle').read_bytes()==stock['handle'] and (T/'config').read_bytes()==dynamic and statechar()=='S'))
+ (T/'config').write_bytes(stock['config'])
+ check('Space One expiring assist uses index 3',lambda:assert_(call('assist-acquire',owner.pid,start(owner.pid),5)['profile']=='RK3562_Y03_V0' and statechar()=='S'))
+ # service.status stores the append-only numeric profile across helper copies.
+ check('Space One persisted service profile index is 3',lambda:assert_((state/'service.status').read_text().split()[7]=='3'))
+ time.sleep(5.4);released()
+ check('Space One assist expiry restores exact stock without intent',lambda:assert_(not call('status')['protected'] and not call('status')['user'] and not call('status')['assist'] and not (state/'cleanup.receipt').exists() and all((T/name).read_bytes()==data for name,data in stock.items())))
+ call('user-on');call('assist-acquire',owner.pid,start(owner.pid),30)
+ check('Space One user-off preserves assist protection',lambda:assert_(call('user-off')['protected'] and call('status')['assist']))
+ call('user-on');call('assist-release',owner.pid,start(owner.pid))
+ check('Space One assist-release preserves user protection',lambda:assert_(call('status')['protected'] and call('status')['user']))
+ call('reset');released()
+ check('Space One reset restores stock and revokes both owners',lambda:assert_(not call('status')['protected'] and not call('status')['user'] and not call('status')['assist'] and not (state/'cleanup.receipt').exists() and all((T/name).read_bytes()==data for name,data in stock.items())))
+ space_checks=count-space_start
+ capability_start=count
+ state=T/'capability-state';state.mkdir(mode=0o700)
+ actual=b'vendor,unlisted-board-v99\0vendor,new-soc\0';compatible.write_bytes(actual)
+ unknown_sleep=b'#!/bin/sh\n# Entire unknown source remains opaque and must never execute.\necho UNSAFE > /tmp/psawake-unit/UNKNOWN-EXECUTED\n'
+ (T/'stock-sleep').write_bytes(unknown_sleep);(T/'stock-sleep').chmod(0o700)
+ (T/'handle').write_bytes(b'#!/bin/sh\n# different vendor input handler\nexit 0\n');(T/'handle').chmod(0o700)
+ probe=call('probe')
+ check('unlisted board and SoC admitted by Idle structure alone',lambda:assert_(probe['profile']=='idle-capability' and probe['compatible_hex']==actual.hex()))
+ check('unknown script never executed during capability inspection',lambda:assert_(not (T/'UNKNOWN-EXECUTED').exists()))
+ check('capability assist acquire uses shared guard without STOP',lambda:assert_(call('assist-acquire',owner.pid,start(owner.pid),30)['protected'] and statechar()=='S'))
+ check('capability real identity receipt persists raw DT and mode',lambda:assert_((state/'profile.identity').read_text().split()[-2:]==['idle-capability',actual.hex()]))
+ call('assist-release',owner.pid,start(owner.pid));released()
+ check('capability release restores unknown source exactly without execution',lambda:assert_((T/'stock-sleep').read_bytes()==unknown_sleep and not (T/'UNKNOWN-EXECUTED').exists()))
+ for label,bad in [('chained',stock['config'].replace(b'= system_sleep_wakeup',b'= system_sleep_wakeup; reboot')),('alternate suspend',stock['config'].replace(b'= system_sleep_wakeup',b'= echo mem > /sys/power/state'))]:
+  (T/'config').write_bytes(bad)
+  check('capability '+label+' refuses before mount',lambda:assert_(call('user-on',ok=False)['reason']=='capability-idle-chain'))
+  released();assert not call('status')['user'] and not (T/'mount-id').exists()
+ (T/'config').write_bytes(stock['config']);call('user-on')
+ (T/'config').write_bytes(stock['config'].replace(b'= system_sleep_wakeup',b'= reboot'))
+ time.sleep(1.3);released()
+ check('live capability config escape withdraws own gate',lambda:assert_(not call('status')['protected'] and (T/'stock-sleep').read_bytes()==unknown_sleep))
+ call('reset');(T/'config').write_bytes(stock['config'])
+ (T/'stock-sleep').chmod(0o777)
+ check('capability writable sleep target refused',lambda:assert_(call('probe',ok=False)['reason']=='capability-sleep-file'))
+ (T/'stock-sleep').chmod(0o700)
+ (T/'stock-sleep').write_bytes(b'#!/usr/bin/python3\nprint(1)\n')
+ check('capability unsupported interpreter refused',lambda:assert_(call('probe',ok=False)['reason']=='capability-sleep-file'))
+ (T/'stock-sleep').write_bytes(unknown_sleep)
+ (T/'recovery').chmod(0o777)
+ check('capability unsafe recovery file refused',lambda:assert_(call('probe',ok=False)['reason']=='capability-recovery-file'))
+ (T/'recovery').chmod(0o700)
+ print(json.dumps({'passed':count,'failed':0,'legacy_stop_migration_checks':2,'current_mode_checks':34,'dynamic_config_checks':5,'longlife_checks':longlife_checks,'space_one_checks':space_checks,'capability_checks':count-capability_start,'coverage':'owner overlap/death/expiry/reset/PID reuse/watchdog/foreign mutations/exact profile/device-independent bounded Idle capability'}))
 finally:
  try:call('reset')
  except Exception:pass

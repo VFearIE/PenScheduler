@@ -2,10 +2,10 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const src=['core','journal','assist','startup','speaker','awake','pen-tip','reset','desktop','page','actions','network','lifecycle'].map(k=>fs.readFileSync('view/'+k+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=')
 const tick=()=>new Promise(r=>setImmediate(r))
 async function fixture(){
- const trace=[], writes=[],env={aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',setTimeout,clearTimeout,setInterval,clearInterval,console,clock:3000,Date:class extends Date{static now(){return env.clock}}}
+ const trace=[], writes=[],env={statusSpeakerOffImg:'',statusSpeakerOnImg:'',statusSleepOffImg:'',statusSleepOnImg:'',statusTipOffImg:'',statusTipOnImg:'',aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',setTimeout,clearTimeout,setInterval,clearInterval,console,clock:3000,Date:class extends Date{static now(){return env.clock}}}
  vm.runInNewContext(src+'\nthis.initialize=initNativeSafety;this.safety=nativeSafety;setLevel=n=>new Promise(resolve=>trace.push({n,resolve}));save=(d,k,v)=>new Promise(resolve=>writes.push({v,resolve}))',Object.assign(env,{trace,writes}))
  await env.initialize('RK3562_Y02_V0');assert.equal(env.safety().blocked,false)
- const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},fps:60,savedFps:60,appliedFps:60,ready:true,autoClass:'A'})
+ const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},fps:60,savedFps:60,appliedFps:60,ready:true,startupScreen:false,autoClass:'A'})
  const display=()=>p.selectedFps||p.fps
  function fire(){clearTimeout(p._jobs.pick);return p.commitPick(p.pickRevision)}
  return {p,trace,writes,env,display,fire}

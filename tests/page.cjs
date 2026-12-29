@@ -11,6 +11,9 @@ const tick=()=>new Promise(r=>setImmediate(r))
 const trace=[],calls=[],levels=[]
 let denied=false, fail=false, hide=false, device, post=0
 async function execute(cmd){
+  // Startup bounds each bridge command; emulate its quoted inner command.
+  const bounded=cmd.match(/^timeout -k 1 \d+ sh -c '([\s\S]*)'$/)
+  if(bounded)cmd=bounded[1].split("'\\''").join("'")
   calls.push(cmd)
   if(cmd.startsWith('curl -s -m 3 ')){
     const n=+cmd.match(/"value":"(\d+)"/)[1];levels.push(n)
@@ -32,10 +35,12 @@ async function execute(cmd){
   return result.stdout.trim().replaceAll(fixture,'')
 }
 const env={setTimeout,clearTimeout,setInterval,clearInterval,console,$dataDir:d.replace('/data/','//data/')+'/',aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',statusSpeakerOffImg:'',statusSpeakerOnImg:'',statusSleepOffImg:'',statusSleepOnImg:'',statusTipOffImg:'',statusTipOnImg:'',UPLOAD_SECRET:'test',utf8:String,toHex:String,hmacSha256:()=>'',collectInfo:async()=>({app:{},fps:{}}),require:n=>{if(n==='global')throw Error();return {Shell:{execAsync:async cmd=>({output:await execute(cmd),code:-1})}}},probeFps:async(sh,set,drive)=>{if(!await set(10))return {ok:false};drive(true);if(fail)throw Error();await set(60);return {ok:true,effective:true,ticks10:12,ticks60:36,ratio:3}}}
-vm.runInNewContext(source+'\nthis.api={root,readings,readScreen,startup,startupText,setStartup,save,dataPath,logKB,nativeSafety}',env)
-const {root,readings,readScreen,startup,startupText,setStartup,save,dataPath,logKB}=env.api
+vm.runInNewContext(source+'\nthis.api={root,readings,readScreen,startup,startupText,setStartup,save,dataPath,nativeSafety}',env)
+const {root,readings,readScreen,startup,startupText,setStartup,save,dataPath}=env.api
 async function main(){
   assert.equal(dataPath(),d);env.$dataDir='/unknown';assert.equal(dataPath(),'');env.$dataDir=d
+  for(const [name,value] of [['touch_gain_seen','1'],['touch_gain_mode','0'],['touch_gain_factor','4.7'],['touch-boot.sh','#!/bin/sh\nexit 0\n']]){assert(await save(d,name,value),name);assert.equal(read(fixture+d+'/'+name),value)}
+  assert(!await save(d,'unexpected-control','1'));console.log('PASS actual save whitelist: read acknowledgement, disabled choice and factor persist without enabling native feature')
   assert.equal(readScreen('{}').w,936)
   assert.equal(readings('temp=251\nvoltage_now=4300000').b.capacity,'–')
   const p=device=Object.assign(root.data(),root.methods)
@@ -73,8 +78,7 @@ async function main(){
   fs.appendFileSync(hook,'\n# [笔上调度]\ntrue\n');assert.equal((await startup(d)).match,'0/0')
   console.log('PASS startup read-only, protected file, three cycles, third party preserved, ambiguous marker')
   for(const f of ['YD_PEN_APP.log.0','YD_PEN_APP.log.12','YD_PEN_APP.log.0.1','YD_PEN_APP.log','other.log.1'])fs.writeFileSync(logs+'/'+f,'data')
-  p.askConfirm('clean');p.dismiss();assert.equal(fs.readdirSync(logs).length,5)
-  p.askConfirm('clean');await p.runConfirmed();assert.deepEqual(fs.readdirSync(logs).sort(),['YD_PEN_APP.log','YD_PEN_APP.log.0.1','other.log.1']);p.dismiss()
+  assert(!fs.readFileSync('view/core.js','utf8').includes("clean:['"));assert.equal(fs.readdirSync(logs).length,5)
   for(const act of ['reboot','poweroff','reset']){p.askConfirm(act);assert.equal(p.modal,'confirm');p.dismiss();await p.runConfirmed()}
   assert(!calls.some(s=>/\breboot\b|\bpoweroff\b/.test(s)))
   console.log('PASS exact rotation suffix, unrelated logs, power/reset cancellation')

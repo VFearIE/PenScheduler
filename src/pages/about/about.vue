@@ -2,9 +2,9 @@
     <scroller class="standalone" scroll-direction="vertical" show-scrollbar="false">
         <div class="details">
             <text class="name">笔上调度</text>
-            <text class="line">版本号：1.1.0</text>
-            <text class="line">作者：VFearlE</text>
-            <text class="line">发行日期：2026-12-20</text>
+            <text class="line">版本号：1.1.6</text>
+            <text class="line">作者：VFearIE</text>
+            <text class="line">发行日期：2027-01-01</text>
             <div class="creditsWindow">
                 <text class="caption">特别鸣谢</text>
                 <scroller class="creditsScroll" scroll-direction="vertical" show-scrollbar="true">

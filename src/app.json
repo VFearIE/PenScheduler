@@ -2,7 +2,8 @@
   "pages": {
     "index": "pages/index/index.vue",
     "about": "pages/about/about.vue",
-    "restore": "pages/restore/restore.vue"
+    "restore": "pages/restore/restore.vue",
+    "touch_restore": "pages/touch_restore/touch_restore.vue"
   },
   "options": {
     "style": {

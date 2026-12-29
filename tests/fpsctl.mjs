@@ -21,7 +21,11 @@ async function testX6ProFallback() {
   const cmds = []
 
   const shMock = async cmd => {
+    const bounded=cmd.match(/^timeout -k 1 \d+ sh -c '([\s\S]*)'$/)
+    if(bounded)cmd=bounded[1].split("'\\''").join("'")
     cmds.push(cmd)
+    if(cmd.startsWith('hook=\n'))return '/userdisk/skip_re/skip_login.sh\n'+(bootInstalled?'1/1\non':'0/0\noff')
+    if(cmd.includes('RESET_CLEAR'))return 'RESET_CLEAR'
     if(cmd.includes('MODULE=verified'))return 'FALCON=e0f4427dcb628ff5b775b30e9edfda91\nMODULE=verified'
     if(cmd.includes('echo MOUNTED'))return syncedFps ? 'MOUNTED' : ''
     if (cmd.includes('chmod 700') && cmd.includes('HOLD108')) { bootInstalled = true; return 'READY' }
@@ -50,6 +54,7 @@ async function testX6ProFallback() {
   }
 
   const env = {
+    statusSpeakerOffImg:'',statusSpeakerOnImg:'',statusSleepOffImg:'',statusSleepOnImg:'',statusTipOffImg:'',statusTipOnImg:'',
     setTimeout, clearTimeout, setInterval, clearInterval, console,
     aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'', UPLOAD_SECRET: 'test',
     utf8: String, toHex: String, hmacSha256: () => '',
@@ -85,12 +90,12 @@ async function testX6ProFallback() {
     assert.equal(p.sh, 266)
     assert.equal(p.isPortraitV, false)
     assert.equal(p.fps, 30)
-    assert.equal(p.autoClass,"B");p.dismiss()
+    assert.equal(p.autoClass,"B");p.dismiss();p.finishStartupScreen()
 
     // B uses fpsctl directly
     await p.pickFps(60)
     assert.equal(dbgCalls, 0)
-    assert.equal(nativeCalls, 1)
+    assert.equal(nativeCalls, 1, JSON.stringify({modal:p.modal,title:p.title,message:p.message,startupScreen:p.startupScreen,ready:p.ready,busy:p.busy,autoClass:p.autoClass,modelMode:p.modelMode,commands:cmds.slice(-5)}))
     assert.equal(liveFps, 60)
     assert.equal(p.fps, 60)
 

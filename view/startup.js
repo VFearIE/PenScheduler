@@ -9,9 +9,14 @@ case "$h" in /userdisk/*|/userdata/*) ;; *) exit 1;; esac
 `
 async function startup(dir) {
     if(!dir)return null
-    const hook=await sh('for p in '+HOOKS.join(' ')+'; do if [ -f "$p" ] || [ -L "$p" ]; then echo "$p"; exit; fi; done; for p in /userdisk/ /userdata/; do if [ -d "$p" ] && [ -w "$p" ]; then echo "$p"skip_re/skip_login.sh; exit; fi; done')
-    if(!HOOKS.includes(hook))return null
-    const result=await sh(`p=${quote(hook)}; b=${quote(dir+'/boot.sh')}
+    const result=await sh(`hook=
+for p in ${HOOKS.join(' ')}; do if [ -f "$p" ] || [ -L "$p" ]; then hook=$p; break; fi; done
+if [ -z "$hook" ]; then
+    for p in /userdisk/ /userdata/; do if [ -d "$p" ] && [ -w "$p" ]; then hook="$p"skip_re/skip_login.sh; break; fi; done
+fi
+[ -n "$hook" ] || exit 1
+printf '%s\\n' "$hook"
+p=$hook; b=${quote(dir+'/boot.sh')}
 if [ ! -e "$p" ] && [ ! -L "$p" ]; then echo absent
 else
     ${resolveHook}
@@ -29,16 +34,17 @@ else
 fi
 [ ! -L "$b" ] || exit 1
 if [ -x "$b" ] && [ -f "$b" ]; then echo on; else echo off; fi`)
-    const rows=result.split('\n'), match=rows[0], flag=rows[rows.length-1]
+    const rows=result.split(/\r?\n/).map(row=>row.trim()), hook=rows.shift(), match=rows[0], flag=rows[rows.length-1]
+    if(!HOOKS.includes(hook))return null
     if(!/^(absent|permission|\d+\/\d+)$/.test(match)||!['on','off'].includes(flag))return null
     const active=flag==='on' && (match==='1/1'||(await sh('head -n 2 '+dir+'/boot.sh 2>/dev/null')).includes('HOLD108'))
     return {hook,match,active,reuse:rows.includes('reuse')}
 }
 // Insert immediately after the shebang, before any early exit. Keep non-owned lines byte-for-byte.
 async function editHook(hook,dir,on,removeExact=false,kind='boot'){
-    if(!HOOKS.includes(hook)||!dir||!['boot','awake','penTip'].includes(kind))return false
-    const tag=kind==='penTip'?'# [笔上调度 智能笔头]':kind==='awake'?'# [笔上调度 系统休眠]':TAG
-    const line=kind==='penTip'?'[ -x '+dir+'/pen-tip-boot.sh ] && '+dir+'/pen-tip-boot.sh &':kind==='awake'?'[ -x '+dir+'/awake-boot.sh ] && '+dir+'/awake-boot.sh &':launchLine(dir)
+    if(!HOOKS.includes(hook)||!dir||!['boot','awake','penTip','touchGain'].includes(kind))return false
+    const tag=kind==='touchGain'?'# [笔上调度 触控增强]':kind==='penTip'?'# [笔上调度 智能笔头]':kind==='awake'?'# [笔上调度 系统休眠]':TAG
+    const line=kind==='touchGain'?'[ -x '+dir+'/touch-boot.sh ] && '+dir+'/touch-boot.sh &':kind==='penTip'?'[ -x '+dir+'/pen-tip-boot.sh ] && '+dir+'/pen-tip-boot.sh &':kind==='awake'?'[ -x '+dir+'/awake-boot.sh ] && '+dir+'/awake-boot.sh &':launchLine(dir)
     const cmd=`p=${quote(hook)}; tag=${quote(tag)}; line=${quote(line)}; on=${on?1:0}; remove_exact=${removeExact?1:0}
 if [ "$on" = 1 ]; then mkdir -p "\${p%/*}" || exit 1
 elif [ ! -e "$p" ] && [ ! -L "$p" ]; then echo OK; exit 0; fi

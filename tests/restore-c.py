@@ -2,7 +2,7 @@
 import os, pathlib, socket, subprocess, tempfile, time, re
 P=pathlib.Path
 page=re.sub(r'^import .+$','',P('src/pages/restore/restore.vue').read_text().split('<script>')[1].split('</script>')[0].replace('export default','const page='),flags=re.M)
-worker=P('view/hold.sh').read_text().replace('__CLASS__','C').replace('/proc/$pid/stat','./desktop.stat').replace('/var/run/miniapp-dbg.socket','./mock.sock')
+worker=P('view/hold.sh').read_text().replace('__CLASS__','C').replace('/tmp/.screen_state','./screen').replace('/proc/uptime','./uptime').replace('/proc/$pid/stat','./desktop.stat').replace('/var/run/miniapp-dbg.socket','./mock.sock')
 worker=re.sub(r'sleep (?:[134]|"\$delay")\b?', 'sleep 0.08',worker) if False else worker.replace('sleep "$delay"','sleep 0.08').replace('sleep 4','sleep 0.1').replace('sleep 1','sleep 0.06')
 js='''const fs=module.require('fs'), cp=module.require('child_process');
 const $dataDir='/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data';
@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(dir='/tmp') as tmp, socket.socket(socket.AF_UNI
    if (d/'hold.status').is_file() and (d/'hold.status').read_text().strip()==s:return
    time.sleep(.025)
   raise AssertionError(s)
+ write('screen','screen_on=1');write('uptime','100.0 50.0')
  write('boot.sh',worker.replace('__DIR__',tmp));write('page.cjs',js);write('target_fps','48');write('model_mode','auto');stamp(111)
  write('pidof','#!/bin/sh\necho 123\n');write('get_pcba_version','#!/bin/sh\necho Almond_V0\n')
  # Shell identity commands execute for real against a synthetic maps file;
@@ -36,7 +37,13 @@ with tempfile.TemporaryDirectory(dir='/tmp') as tmp, socket.socket(socket.AF_UNI
  p=start();assert p.wait(timeout=6)==1;until('123-111 0');print('PASS stale receipt rejected even when pid, start and target match')
  (d/'ignore').unlink();p=start()
  try:
-  until('123-111 1');write('target_fps','60');stamp(222);until('123-222 1');assert (d/'finished').read_text().split()==['48','60']
+  until('123-111 1')
+  initial_ticket=(d/'resume.pending').read_text();initial_finishes=(d/'finished').read_text()
+  for cycle in range(3):
+   write('screen','screen_on=0');time.sleep(.16);write('uptime',str(300+cycle*100)+'.0 50.0');write('screen','screen_on=1');time.sleep(.24)
+   assert (d/'resume.pending').read_text()==initial_ticket and (d/'finished').read_text()==initial_finishes
+  print('PASS C restore: repeated wake and time gaps create zero new page launches or tickets')
+  write('target_fps','60');stamp(222);until('123-222 1');assert (d/'finished').read_text().split()==['48','60']
   (d/'boot.sh').rename(d/'boot.sh.disabled');assert p.wait(timeout=3)==0;print('PASS C shell -> restore.vue -> matching receipt, restart, page finish, disable')
  finally:
   if p.poll() is None:p.terminate();p.wait(timeout=4)
@@ -60,6 +67,15 @@ with tempfile.TemporaryDirectory(dir='/tmp') as tmp, socket.socket(socket.AF_UNI
  finally:
   if p.poll() is None:p.terminate();p.wait(timeout=4)
  print('PASS previously confirmed manual C route survives worker restore')
+ # A selected independent touch enhancement is replayed on the existing boot page.
+ (d/'boot.sh.disabled').rename(d/'boot.sh');write('target_fps','60');stamp(555);write('touch_gain_mode','1');p=start()
+ try:
+  until('123-555 1');assert not (d/'touch.resume').exists() # FPS restore no longer owns independent touch receipt
+  (d/'boot.sh').rename(d/'boot.sh.disabled');assert p.wait(timeout=3)==0
+ finally:
+  if p.poll() is None:p.terminate();p.wait(timeout=4)
+ (d/'touch_gain_mode').unlink()
+ print('PASS FPS restoration leaves independent touch receipt untouched')
  (d/'boot.sh.disabled').rename(d/'boot.sh');write('model_mode','auto');(d/'model_route_v110').unlink()
  write('resume.pending','123-444 60 00000000-0000-0000-0000-000000000000\n')
  def rejected():

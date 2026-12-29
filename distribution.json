@@ -1,11 +1,12 @@
 {
-  "version": "1.1.5",
-  "artifact": "PenScheduler-1.1.5.amr",
+  "version": "1.1.6",
+  "artifact": "PenScheduler-1.1.6.amr",
   "published": true,
   "models": {
     "A": [
       "X7 Pro",
       "Space X",
+      "Space One",
       "X7",
       "X7P长续航"
     ],

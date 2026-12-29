@@ -10,9 +10,9 @@ async function scenario(selected,state,fail=false){
 (async()=>{
  let s=await scenario('1',{ok:true,user:true,protected:true,profile:'Almond_V0'});assert.deepEqual(s.calls,['status','maintain']);assert.deepEqual(s.writes,[true]);assert(s.page.sleepEnabled);await s.env.read(s.page);assert.deepEqual(s.calls,['status','maintain','status']);
  s=await scenario('1',{ok:true,user:false,protected:false,profile:'Almond_V0'});assert.deepEqual(s.calls,['status','user-on']);assert(s.page.sleepEnabled);
- s=await scenario('0',{ok:true,user:true,protected:true,profile:'Almond_V0'});assert.deepEqual(s.calls,['status','user-off']);assert(!s.page.sleepEnabled);assert.deepEqual(s.writes,[]);
+ s=await scenario('0',{ok:true,user:true,protected:true,profile:'Almond_V0'});assert.deepEqual(s.calls,['status','user-off','probe']);assert(!s.page.sleepEnabled);assert.deepEqual(s.writes,[]);
  s=await scenario('0',{ok:true,user:false,assist:true,protected:true,profile:'Almond_V0'});assert.deepEqual(s.calls,['status','maintain']);assert(!s.page.sleepEnabled);assert.equal(s.page.sleepNativeStatus.assist,true);
- s=await scenario('0',{ok:true,user:false,protected:false,profile:'Almond_V0'});assert.deepEqual(s.calls,['status']);
+ s=await scenario('0',{ok:true,user:false,protected:false,profile:'Almond_V0'});assert.deepEqual(s.calls,['status','probe']);
  s=await scenario('1',{ok:true,user:true,protected:false,profile:'Almond_V0'},true);assert.equal(s.page.sleepAvailable,false);assert.notEqual(s.page._awakeMigrationChecked,true);assert.deepEqual(s.writes,[]);
  s=await scenario('1',{ok:true,user:true,protected:true,profile:'Almond_V0'});s.page.resetBlocked=true;let before=s.calls.length;await s.env.read(s.page);assert.equal(s.calls.length,before)
  console.log('PASS old startup preserves FPS/audio/pen/layout/read flags; migrates running user/assist; saved off wins over stale intent; saved on recovers; reset/failure never claim restored')

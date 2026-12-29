@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 from pathlib import Path
-import ctypes,re,subprocess,tempfile
+import ctypes,re,subprocess,tempfile,sys
 R=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(R/'tools'))
+from power_profiles import PROFILE_SPECS
 with tempfile.TemporaryDirectory(prefix='ps-idle-config-') as temp:
  t=Path(temp);src=t/'test.c';src.write_text('#include "input_config_match.h"\nint check(const unsigned char*a,size_t an,const unsigned char*b,size_t bn){return stock_idle_config_matches(a,an,b,bn);}\n')
  subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-shared','-fPIC','-I',str(R/'native/power'),str(src),'-o',str(t/'test.so')],check=True)
@@ -11,7 +13,7 @@ with tempfile.TemporaryDirectory(prefix='ps-idle-config-') as temp:
   global count
   assert bool(fn(current,len(current),base,len(base)))==want,label
   count+=1
- for prefix in ['x','p','longlife']:
+ for prefix,*_ in PROFILE_SPECS:
   raw=re.search(r'static const unsigned char '+prefix+r'_config\[\] = \{([0-9,]+)\};',data);assert raw
   base=bytes(map(int,raw[1].split(',')))
   def config(bright):

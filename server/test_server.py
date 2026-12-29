@@ -10,14 +10,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from server import Handler, State, MAX_BODY
+from server import Handler, State, MAX_BODY, MAX_UPLOAD_BODY
 
 ROOT = Path(__file__).resolve().parent
 
 
 class Contract(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(dir=ROOT)
+        temp = tempfile.TemporaryDirectory(prefix='penlog-contract-')
         self.addCleanup(temp.cleanup)
         self.password = secrets.token_urlsafe()
         self.key = secrets.token_hex()
@@ -78,7 +78,10 @@ class Contract(unittest.TestCase):
         self.assertEqual(record['data'], json.loads(raw))
         row, = self.call('/admin/api/logs', token=token)['logs']
         self.assertEqual(row, dict(id=lid, day=record['received_at'][:10], received_at=record['received_at'],
-                                   model='X7 Pro', board='RK3562_Y02_V0', vrefresh=60, app_version='中文',user_fps=0,probe_ratio=None,probe_effective=None))
+                                   model='X7 Pro', board='RK3562_Y02_V0', vrefresh=60, app_version='中文',user_fps=0,probe_ratio=None,probe_effective=None,user_note='',
+                                   evidence_schema=None,evidence_bytes=None,evidence_sections=None,
+                                   evidence_sections_ok=None,evidence_timeouts=None,evidence_truncated=None,
+                                   evidence_complete=None))
 
     def test_partial(self):
         for data in ({'app': {}}, {'hardware': None}, {'hardware': {'board': '未登记'}}):
@@ -87,7 +90,7 @@ class Contract(unittest.TestCase):
         self.assertCountEqual([r['model'] for r in self.store.index()], ['未知机型', '未知机型', '未登记'])
 
     def test_boundaries(self):
-        raw = b'{"app":{}}'.ljust(MAX_BODY)
+        raw = b'{"app":{}}'.ljust(MAX_UPLOAD_BODY)
         self.assertTrue(self.call('/api/upload', raw)['ok'])
         for body, status, delta, message in [(raw+b' ', 413, 0, 'body too large'), ({}, 400, 0, 'missing fields'),
                                               ([], 400, 0, 'bad structure'), ({}, 400, 301, 'timestamp expired')]:

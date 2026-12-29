@@ -105,15 +105,18 @@ while [ ! -e "$D/reset.pending" ] && [ -f "$D/smooth.sh" ] && [ -f "$D/gpu_sessi
     read -r line < "/proc/$pid/stat" || break
     case "$line" in "$pid (miniapp) "*) ;; *) break;; esac
     set -- $line; [ "$pid-${22}" = "$token" ] || break
-    level=$(cat target_fps 2>/dev/null)
-    case "$(cat model_mode 2>/dev/null)" in auto|C) ;; *) normal=0;; esac
-    extreme=$(cat extreme_mode 2>/dev/null)
+    level=; mode=; extreme=
+    IFS= read -r level < target_fps 2>/dev/null || :
+    IFS= read -r mode < model_mode 2>/dev/null || :
+    case "$mode" in auto|C) ;; *) normal=0;; esac
+    IFS= read -r extreme < extreme_mode 2>/dev/null || :
     floor=0
     if [ "$extreme" = 1 ]; then floor=$peak
     elif [ "$normal" = 1 ] && [ "$policy" = C ]; then
         case "$level" in 60) floor=600000000;; 45|48) floor=400000000;; esac
     fi
-    state=$(cat /tmp/.screen_state 2>/dev/null)
+    state=
+    IFS= read -r state 2>/dev/null < /tmp/.screen_state || :
     read -r temp < "$T" || break
     case "$temp" in ''|*[!0-9]*) break;; esac
     [ "$temp" -gt 0 ] || break

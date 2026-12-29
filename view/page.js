@@ -1,33 +1,63 @@
+const ProbeDriver={
+    data(){return {flip:false}},
+    mounted(){this._redrawTimer=setInterval(()=>{this.flip=!this.flip},16)},
+    methods:{stop(){if(this._redrawTimer){clearInterval(this._redrawTimer);this._redrawTimer=null}}},
+    beforeDestroy(){this.stop()},
+    render(h){return h('div',{style:{position:'absolute',top:'6px',left:'6px',width:'6px',height:'6px',opacity:0.06,backgroundColor:this.flip?'#e8eaee':'#8e96a5'}})}
+}
 const px = n => Math.round(n)+'px'
 export default {
+    components:{ProbeDriver},
     data() {
         return {
-            dir:'', ready:false, visible:true, dead:false, session:0, polling:false,
+            dir:'', ready:false, initError:'', _initFailed:false, _startupCancelled:false, _startupToken:0, visible:true, dead:false, session:0, polling:false, clockNow:Math.floor(Date.now()/60000)*60000,
             appVersion:APP_VERSION, release:RELEASE, aboutIcon:aboutIconImg,
+            startupScreen:true,startupPhase:'enter',startupLogo:false,startupCharsShown:0,startupEntryDone:false,
+            startupTitleChars:['笔','上','调','度'],startupByChars:['b','y',' ','V','F','e','a','r','I','E'],
             credits:[{name:'56dz',detail:'适配了X6P等一系列B类设备，并对P5等C类设备帧率调节路径实现有重要帮助'},{name:'Magniswan',detail:'为无声模式实现提供了基础框架'},{name:'nval',detail:'PB浏览器项目证明了P5上能够实现APP内60帧，渲染路径对于本项目有启发性'},{name:'小恒',detail:'OpenFalcon 项目证明了 P5上可以实现一定体系下的60帧，源码对于掌握P5的渲染流程有着重要帮助'}],
+            internalActive:false,internalStopping:false,internalEndpoint:'',internalStatus:'未开启',internalRemaining:0,internalBusy:false,
             assistConnected:false,assistPending:false,assistCode:'',assistStatus:'未连接',assistRemaining:0,assistBusy:'',assistProgress:8,assistFeedback:'',
-            rebootChoice:'',resetLeft:15,resetBlocked:false,resetStep:'',
+            rebootChoice:'',resetLeft:10,resetBlocked:false,resetStep:'',
             sceneX:0,sceneY:0,sceneShown:false,sceneSpring:false,
             motionStats:'',motionRates:'',motionShown:false,motionMode:0,motionX:0,motionY:0,
             pendingModel:'',riskLeft:5,modelMode:'auto',autoClass:'未知',modelTitle:'自动',
             layoutMode:'auto', layoutLabel:'自动', layouts:MODES, isPortraitV:false,
             sw:936, sh:280, autoPortrait:false, shown:0, entered:false,
+            touchGainEnabled:false,touchGainAvailable:false,touchGainState:'已关闭',touchGainSeen:false,touchGainInfoLeft:3,touchGainFactor:2.9,touchGainDraftTenths:29,touchGainFactorError:'',touchGainOff:typeof touchGainOffImg!=='undefined'?touchGainOffImg:'',touchGainOn:typeof touchGainOnImg!=='undefined'?touchGainOnImg:'',
             enhancementExpanded:false, enhancementAnimation:'idle', enhancementVisible:0,
-            sleepEnabled:false,sleepState:'读取中',sleepAvailable:false,sleepSeen:false,sleepInfoLeft:3,sleepNativeStatus:null,
+            sleepEnabled:false,sleepState:'读取中',sleepAvailable:false,sleepSeen:false,sleepInfoLeft:3,sleepNativeStatus:null,sleepCompatibility:null,
             penTipEnabled:false,penTipState:'已关闭',penTipAvailable:false,penTipSeen:false,penTipInfoLeft:3,penTipOn:penTipOnImg,penTipOff:penTipOffImg,
-            statusSpeakerOff:statusSpeakerOffImg,statusSpeakerOn:statusSpeakerOnImg,statusSleepOff:statusSleepOffImg,statusSleepOn:statusSleepOnImg,statusTipOff:statusTipOffImg,statusTipOn:statusTipOnImg,
+            statusTouchOff:typeof statusTouchOffImg!=='undefined'?statusTouchOffImg:'',statusTouchOn:typeof statusTouchOnImg!=='undefined'?statusTouchOnImg:'',statusSpeakerOff:statusSpeakerOffImg,statusSpeakerOn:statusSpeakerOnImg,statusSleepOff:statusSleepOffImg,statusSleepOn:statusSleepOnImg,statusTipOff:statusTipOffImg,statusTipOn:statusTipOnImg,
             options:[LEVELS.slice(0,3),LEVELS.slice(3)], fps:30, fallback:30,
             silent:false,silentSeen:false,silentAvailable:false,silentState:'读取中',silentInfoLeft:3,speakerMuted:speakerMutedImg,speakerOpen:speakerOpenImg,sleepSunOn:sleepSunOnImg,sleepSunOff:sleepSunOffImg,enhancementChevron:enhancementChevronImg,
             pendingFps:0, selectedFps:0, pickRevision:0, appliedFps:0, savedFps:0, retired:'', hasHook:false,
             extreme:false,gpuMax:0,persistent:false, persistState:'读取中', persistNote:'点击开关更改启动设置',
             gpuMHz:'–',cores:[], battery:readings('').b, metrics:[{k:'temp',t:'温度',u:'℃'},{k:'voltage',t:'电压',u:'V'},{k:'current',t:'电流',u:'mA'}],
-            logSizeText:'–', busy:'', flash:'', modal:'', title:'', message:'', action:'',
+            busy:'', flash:'', modal:'', title:'', message:'', action:'',
             checkState:'unknown', checkBadge:'', t10:'–', t60:'–', ratio:'–', driveOn:false,driveFlip:false,stage:'8%',
             annTime:'',annText:'',annLoading:false,annIsNew:false,annError:'',autoChecked:false,
             uploadText:HINT, suppText:'',imeHint:'',restoreError:false
         }
     },
     computed:{
+        startupGeometry(){
+            const w=Math.max(200,this.sw),h=Math.max(200,this.sh),stacked=w<650||h>w*1.15
+            const scale=stacked?Math.min(1.35,(w-32)/340,(h-52)/390):Math.min(1.35,(w-64)/650,(h-52)/210)
+            const s=Math.max(0.35,scale),logo=128*s,gap=(stacked?24:42)*s,main=stacked?300*s:414*s
+            const bodyW=stacked?Math.max(logo,main):logo+gap+main,mainH=170*s,bodyH=stacked?logo+gap+mainH:Math.max(logo,mainH)
+            return {w,h,stacked,s,logo,gap,main,mainH,bodyW,bodyH,left:(w-bodyW)/2,top:Math.max(40,(h-bodyH)/2+10*s)}
+        },
+        startupScreenStyle(){return {width:px(this.sw),height:px(this.sh),opacity:this.startupPhase==='exit'?0:1,transform:'translateY('+(this.startupPhase==='exit'?this.sh:0)+'px)'}},
+        startupVersionStyle(){const g=this.startupGeometry;return {left:px(Math.max(12,22*g.s)),top:px(Math.max(10,14*g.s)),fontSize:px(Math.max(10,13*g.s))}},
+        startupBodyStyle(){const g=this.startupGeometry;return {left:px(g.left),top:px(g.top),width:px(g.bodyW),height:px(g.bodyH),flexDirection:g.stacked?'column':'row'}},
+        startupLogoStyle(){const g=this.startupGeometry;return {width:px(g.logo),height:px(g.logo),borderRadius:px(28*g.s),marginRight:g.stacked?'0px':px(g.gap),marginBottom:g.stacked?px(g.gap):'0px',opacity:this.startupLogo?1:0,transform:'translateY('+(this.startupLogo?0:Math.round(42*g.s))+'px)'}},
+        startupMainStyle(){const g=this.startupGeometry;return {width:px(g.main),height:px(g.mainH)}},
+        startupTitleStyle(){const g=this.startupGeometry;return {height:px(60*g.s),justifyContent:g.stacked?'center':'flex-start'}},
+        startupByStyle(){const g=this.startupGeometry;return {height:px(40*g.s),justifyContent:g.stacked?'center':'flex-start'}},
+        startupProgressStyle(){const g=this.startupGeometry;return {width:px(g.main),height:px(Math.max(5,8*g.s)),borderRadius:px(5*g.s),marginTop:px(15*g.s)}},
+        startupStatusStyle(){const g=this.startupGeometry;return {fontSize:px(Math.max(10,13*g.s)),lineHeight:px(Math.max(14,20*g.s)),marginTop:px(10*g.s),textAlign:g.stacked?'center':'left'}},
+        startupVersion(){return 'Ver'+this.appVersion+' / '+String(this.release).split('-').map(v=>String(Number(v))).join('.')},
+        startupStatus(){return parseFloat(this.stage)>=75?'马上就好':'正在读取数据'},
         desktopReloadWarning(){return DESKTOP_RELOAD_WARNING},
         rebootOptionStyle(){const space=Math.max(144,Math.min(860,this.sh-112));return {height:px(Math.floor((space-16)/2)),marginBottom:'8px'}},
         silentReadout(){return this.silentState==='已启用'?'启用':this.silentState==='已关闭'?'关闭':this.silentState==='暂不支持'?'不支持':'待确认'},
@@ -45,9 +75,10 @@ export default {
         headerDividerStyle(){return {marginLeft:px(this.sw<320?4:7),marginRight:px(this.sw<320?4:7)}},
         headerStatusStyle(){return {flexDirection:'row',alignItems:'center',justifyContent:'flex-end'}},
         headerMetaStyle(){return {marginLeft:this.statusBarStacked?'6px':'12px'}},
-        headerStatusIconStyle(){return {width:px(this.sw<650?16:18),height:px(this.sw<650?16:18),marginLeft:px(this.sw<650?6:10),position:'relative'}},
+        touchGainFactorText(){return Number(this.touchGainFactor||2.9).toFixed(1)+'x'},
+        headerStatusIconStyle(){const compact=this.sw<320&&this.enhancementFeatureCount>3;return {width:px(compact?14:16),height:px(compact?14:16),marginLeft:px(compact?4:this.sw<650?6:10),position:'relative'}},
         headerFpsStyle(){return {height:px(this.sw<650?22:25),lineHeight:px(this.sw<650?18:21),fontSize:px(this.sw<650?11:12),marginLeft:px(this.sw<650?9:13),paddingLeft:px(this.sw<650?7:9),paddingRight:px(this.sw<650?7:9)}},
-        clockText(){const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')},
+        clockText(){const d=new Date(this.clockNow);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')},
 
         silentDescription(){return SILENT_WARNING},
         silentWarning(){return SILENT_WARNING_RED},
@@ -84,7 +115,7 @@ export default {
             return {left:px(cx-edge/2),top:px(cy-edge/2),width:px(edge),height:px(edge)}
         },
         enhancementChevronStyle(){return {transform:'rotate('+((this.isPortraitV?90:0)-(this.enhancementExpanded?180:0))+'deg)',transformOrigin:'50% 50%'}},
-        enhancementFeatures(){return [{id:'silent',title:'无声模式'},{id:'sleep',title:'系统休眠'},{id:'penTip',title:'智能笔头'}]},
+        enhancementFeatures(){return [{id:'silent',title:'无声模式'},{id:'sleep',title:'系统休眠'},{id:'penTip',title:'智能笔头'},{id:'touchGain',title:'触控增强'}]},
         enhancementFeatureCount(){return this.enhancementFeatures.length},
         enhancementEntryStyle(){
             const d=this.enhancementDimension
@@ -124,7 +155,7 @@ export default {
         pxMotion(){return px(Math.max(52,Math.min(180,Math.round(this.sw*0.15))))},
         motionLaneStyle(){return {width:px(this.sw),height:px(Math.floor((this.sh-(this.sw>=650?84:this.sw>=440?114:148))/2))}},
         pageStyle(){return {width:px(this.sw),height:px(this.sh)}},
-        barStyle(){return {width:px(this.sw-20),marginLeft:'10px',height:px(this.headerHeight)}},
+        barStyle(){const inset=this.sh>this.sw?Math.round(this.sw*0.09):10;return {width:px(Math.max(0,this.sw-inset*2)),marginLeft:px(inset),height:px(this.headerHeight)}},
         railStyle(){
             const w=this.isPortraitV ? Math.min(500,this.sw-16) : this.sw-16
             const available=Math.max(0,this.sh-this.headerHeight-8)
@@ -134,7 +165,7 @@ export default {
         stripStyle(){return {flexDirection:this.isPortraitV?'column':'row'}},
         tapSize(){return {height:px(this.isPortraitV || this.sh>=280 ? 40 : 33)}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
-        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='penTipInfo'||this.modal==='sleepInfo'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
+        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='penTipInfo'||this.modal==='sleepInfo'||this.modal==='touchGainInfo'||this.modal==='touchGainSettings'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
             if(this.modal==='rebootChoice')return {height:px(Math.max(144,Math.min(860,this.sh-112)))}
@@ -152,6 +183,57 @@ export default {
         }
     },
     methods:{
+        startupCharStyle(i,by){
+            const g=this.startupGeometry,shown=this.startupCharsShown>i
+            return {fontSize:px((by?24:48)*g.s),lineHeight:px((by?34:60)*g.s),width:px((by?15:56)*g.s),height:px((by?40:60)*g.s),opacity:shown?1:0,transform:shown?'translateX(0px) translateY(0px)':'translateX('+px(-22*g.s)+') translateY('+px(-15*g.s)+')'}
+        },
+        clearStartupScreenTimers(){
+            if(this._jobs)for(const key of Object.keys(this._jobs))if(key.indexOf('startupScreen')===0){clearTimeout(this._jobs[key]);delete this._jobs[key]}
+        },
+        beginStartupScreen(){
+            this.clearStartupScreenTimers();this._startupScreenFinish=null
+            this.startupScreen=true;this.startupPhase='warmup';this.startupLogo=false;this.startupCharsShown=0;this.startupEntryDone=false
+        },
+        playStartupEntry(){
+            if(this.startupEntryDone)return Promise.resolve()
+            return new Promise(resolve=>{
+                this._startupEntryResolve=resolve
+                this.later('startupScreenWarmup',()=>{
+                    if(!this.visible){this.pauseStartupScreen();return}
+                    this.startupPhase='enter'
+                    this.later('startupScreenLogo',()=>{this.startupLogo=true},40)
+                    for(let i=0;i<14;i++)this.later('startupScreenChar'+i,()=>{if(this.visible)this.startupCharsShown=i+1},70+i*60)
+                    this.later('startupScreenEntered',()=>{
+                        this.startupEntryDone=true
+                        const done=this._startupEntryResolve;this._startupEntryResolve=null
+                        if(done)done()
+                        if(this._startupScreenFinish)this.exitStartupScreen()
+                    },1280)
+                },160)
+            })
+        },
+        finishStartupScreen(){
+            this.clearStartupScreenTimers();this.startupScreen=false;this.startupPhase='done'
+            const finish=this._startupScreenFinish;this._startupScreenFinish=null
+            if(finish&&!this.dead)finish()
+        },
+        exitStartupScreen(finish){
+            if(finish)this._startupScreenFinish=finish
+            if(!this.visible){this.clearStartupScreenTimers();this.startupEntryDone=true;this.startupLogo=true;this.startupCharsShown=14;return}
+            if(!this.startupEntryDone)return
+            this.stage='100%';this.startupPhase='exit'
+            this.later('startupScreenExit',()=>this.finishStartupScreen(),360)
+        },
+        pauseStartupScreen(){
+            this.clearStartupScreenTimers();clearTimeout(this._startupProgressTimer);this._startupProgressTimer=null
+            if(this.startupScreen){this.startupEntryDone=true;this.startupLogo=true;this.startupCharsShown=14;if(this.startupPhase==='exit')this.startupPhase='enter'}
+            const done=this._startupEntryResolve;this._startupEntryResolve=null;if(done)done()
+        },
+        resumeStartupScreen(){
+            if(!this.startupScreen)return
+            if(this._startupScreenFinish){this.exitStartupScreen();return}
+            if(this._startupPulse&&!this._startupProgressTimer)this._startupPulse()
+        },
         enhancementFeatureStyle(i){
             const d=this.enhancementDimension,open=this.enhancementExpanded,visible=this.enhancementVisible>i
             const axis=this.isPortraitV?'Y':'X'
@@ -176,6 +258,27 @@ export default {
                 this.assistStatus=s.status;this.assistRemaining=s.remaining
             }})
         },
+        async openInternalDebug(){
+            if(this.assistBusy||this.internalBusy)return
+            if(this._assist)this._assist.close()
+            this.show('internalDebug','开发者内部调试')
+            const d=this.dir+'/internal-debug'
+            if(!this._internal)this._internal=createInternalDebug({exec:sh,binary:d+'/internal-debug-device',directory:d,origin:HOST,ca:d+'/ca.pem',changed:s=>{if(this.dead)return;this.internalActive=s.active;this.internalStopping=s.stopping===true||s.starting===true;this.internalEndpoint=s.endpoint;this.internalStatus=s.status;this.internalRemaining=s.remaining}})
+            await this._internal.open()
+        },
+        closeInternalDebug(){if(this.internalBusy)return;if(this._internal)this._internal.close();this.dismiss()},
+        async startInternalDebug(){
+            if(this.internalBusy||!this._internal)return
+            this.internalBusy=true
+            try{
+                const d=this.dir+'/internal-debug',base=this.dir.replace(/\/data$/,''),slots=[typeof $workspace==='string'?$workspace:'',base+'/a',base+'/b'].filter(p=>/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/[ab]$/.test(p)).map(quote).join(' ')
+                const prepared=await sh('D='+quote(d)+'; [ -d "$D" ] && [ ! -L "$D" ] && [ -f "$D/device.token" ] && [ ! -L "$D/device.token" ] || exit 1; for s in '+slots+'; do [ -f "$s/assets/internal-debug-device" ] && [ -f "$s/assets/internal-lan-relay" ] || continue; if [ -f "$D/internal-debug-device" ] && cmp -s "$s/assets/internal-debug-device" "$D/internal-debug-device" && cmp -s "$s/assets/internal-lan-relay" "$D/internal-lan-relay"; then echo READY;break;fi; if [ -f "$D/controller.state" ]; then exit 1;fi; umask 077; [ ! -L "$D/internal-debug-device" ] && [ ! -L "$D/ca.pem" ] || exit 1; [ ! -L "$D/internal-lan-relay" ] && cp "$s/assets/internal-lan-relay" "$D/internal-lan-relay.next" && chmod 700 "$D/internal-lan-relay.next" && mv -f "$D/internal-lan-relay.next" "$D/internal-lan-relay" && cp "$s/assets/internal-debug-device" "$D/internal-debug-device.next" && chmod 700 "$D/internal-debug-device.next" && mv -f "$D/internal-debug-device.next" "$D/internal-debug-device" && cp "$s/assist-ca.pem" "$D/ca.pem" && chmod 600 "$D/ca.pem" && echo READY;break;done')
+                if(prepared!=='READY'){this.internalStatus='该功能仅面向开发者开放';return}
+                if(!await prepareAwake(this.dir)){this.internalStatus='无法准备调试保活资源';return}
+                await this._internal.start()
+            }finally{this.internalBusy=false}
+        },
+        async stopInternalDebug(){if(this.internalBusy||!this._internal)return;this.internalBusy=true;try{await this._internal.stop()}finally{this.internalBusy=false}},
         closeAssist(){if(this.assistBusy)return;if(this._assist)this._assist.close();this.dismiss()},
         async prepareAssist(){
             if(!this.dir)return false
@@ -288,12 +391,14 @@ echo READY`
                 if(this.motionMode!==2)this.motionX=right?distance:0
                 if(this.motionMode!==1){
                     const start=Date.now();clearInterval(this._motionInterval)
+                    // Position advances at 30 Hz; avoid 125 timer wakeups per second
+                    // repeatedly assigning the same quantized position.
                     this._motionInterval=setInterval(()=>{
                         if(!live()){this.clearMotion();return}
                         const t=Math.min(66,Math.max(0,Math.floor((Date.now()-start)*30/1000)))/66
                         this.motionY=Math.round(distance*(right?t:1-t))
                         if(t===1){clearInterval(this._motionInterval);this._motionInterval=null}
-                    },8)
+                    },Math.ceil(1000/30))
                 }
                 this.later('turn',()=>swing(!right),2260)
             }
@@ -349,13 +454,15 @@ echo READY`
             this.dismiss();return this.doUploadLog()
         },
         info(title,body){this.show('info',title,body)},
-        available(){return !this._resetRunning && this.ready && this.visible && !this.dead && !this.busy && !this.pendingFps && !this.modal},
-        async run(name,fn){
-            if(!this.available()) return
+        available(){return !this.startupScreen && !this._resetRunning && this.ready && this.visible && !this.dead && !this.busy && !this.pendingFps && !this.modal},
+        async run(name,fn,allowedModal=''){
+            const modalAllowed=name==='touchFactor'&&allowedModal==='touchGainSettings'&&this.modal===allowedModal&&!this._resetRunning&&this.ready&&this.visible&&!this.dead&&!this.busy&&!this.pendingFps
+            if(!this.available()&&!modalAllowed) return
+            const epoch=this.session
             this.busy=name;this.flash=name
             this.later('flash',()=>{this.flash=''},350)
-            try { await fn() } catch(_){this.event('app.failure',{stage:'run',reason:'exception'});this.info('操作未完成','请检查设备状态后重试。')}
-            finally {this.busy=''}
+            try { await fn() } catch(_){this.event('app.failure',{stage:'run',reason:'exception'});if(!this.dead&&this.visible&&this.session===epoch)this.info('操作未完成','请检查设备状态后重试。')}
+            finally {this.busy='';if(name==='upload'&&typeof this.stopUploadProgress==='function')this.stopUploadProgress()}
         },
         chooseModel(){if(this.available())this.show('model','选择机型')},
         applyModel(mode){
@@ -397,6 +504,10 @@ echo READY`
             this.busy='model'
             try {
                 const changed=effectiveModel(mode,this.autoClass)!==modelClass(this)
+                if(changed&&this.touchGainEnabled&&typeof disableTouchGain==='function'){
+                    if(!disableTouchGain()){this.info('机型未更改','触控增强关闭尚未确认，请先关闭后重试。');return}
+                    this.touchGainEnabled=false;this.touchGainState='已关闭'
+                }
                 const wasOn=this.persistent
                 if(changed && wasOn){
                     const disabled=await setStartup(this.dir,false,this.fps,modelClass(this))
@@ -497,10 +608,84 @@ echo READY`
             if(!await save(this.dir,'pen_tip_seen','1')){this.info('阅读记录未保存','请检查应用数据目录后重试。');return}
             this.penTipSeen=true;this.dismiss()
         },
+        openTouchGainSettings(){
+            if(!this.available())return
+            this.touchGainDraftTenths=Math.round((this.touchGainFactor||2.9)*10);this.touchGainFactorError=''
+            this.show('touchGainSettings','触控灵敏度')
+        },
+        onTouchGainSlider(event){
+            if(this.modal!=='touchGainSettings'||this.busy)return
+            const detail=event&&event.detail,raw=typeof event==='number'?event:detail&&detail.value!==undefined?detail.value:event&&event.value
+            const value=Math.round(Number(raw));if(Number.isFinite(value)&&value>=1&&value<=100){this.touchGainDraftTenths=value;this.touchGainFactorError=''}
+        },
+        setTouchGainRecommended(){if(this.modal==='touchGainSettings'&&!this.busy){this.touchGainDraftTenths=29;this.touchGainFactorError=''}},
+        openTouchGainFactorIME(){
+            if(this.modal!=='touchGainSettings'||this._uuid||!this.visible||this.dead)return
+            this.initEditor();if(!this._gm){this.touchGainFactorError='输入法不可用';return}
+            try{
+                this._imePurpose='touchGain';this._imeOpening=true;this._imeOverlay=true;this._imeReturnUntil=0
+                this._uuid=this._gm.startTextEdit(JSON.stringify({text:(this.touchGainDraftTenths/10).toFixed(1),placeholder:'0.1～10.0，步进0.1',autofocus:true,maxlength:5,inputType:'Number',confirmButtonDisabledOnTextEmpty:true,multiLinesEditVisible:false,enterButtonText:'确定'}))
+                this._imeOpening=false;if(!this._uuid)this._imeOverlay=false
+            }catch(_){this._imeOpening=false;this._imeOverlay=false;this.touchGainFactorError='输入法不可用'}
+        },
+        applyTouchGainSettings(){
+            if(this.modal!=='touchGainSettings'||!this.ready||!this.visible||this.dead||this.busy||this.pendingFps||this.resetBlocked)return
+            const value=this.touchGainDraftTenths/10
+            if(typeof parseTouchGainFactor!=='function'||parseTouchGainFactor(value)===null){this.touchGainFactorError='请输入0.1～10.0倍，最多一位小数';return}
+            return this.run('touchFactor',async()=>{
+                const epoch=this.session,previous=this.touchGainFactor||2.9
+                if(!await save(this.dir,'touch_gain_factor',value.toFixed(1))){this.touchGainFactorError='保存失败，请重试';return}
+                if(this.dead||!this.visible||this.session!==epoch)return
+                if(this.touchGainEnabled){
+                    const result=configureTouchGain(value)
+                    if(!result.ok){await save(this.dir,'touch_gain_factor',previous.toFixed(1));this.touchGainFactorError='应用未确认，保留原倍率';return}
+                }
+                this.touchGainFactor=value;this.touchGainFactorError='';this.dismiss()
+                if(!this.touchGainEnabled)this.info('倍率已保存','如果您要使用该功能，请在系统增强中打开触控增强')
+                this.event('setting.change',{setting:'touch_gain_factor',after:value,ok:true})
+            },'touchGainSettings')
+        },
+        showTouchGainInfo(){
+            if(!this.available())return
+            this.touchGainInfoLeft=3;this._touchGainInfoDue=Date.now()+3000
+            this.show('touchGainInfo','触控增强','启用后可以修改屏幕的触控灵敏度，例如P5设备的屏幕非常难以滑动，使用该功能可以让屏幕变得比较丝滑，可以在0.1~10倍中调整，默认推荐2.9倍（适用于P5设备），该功能的倍率设置和功能开关永久保存，开机遵循总开关启动')
+            const tick=()=>{if(this.modal!=='touchGainInfo'||this.dead)return;this.touchGainInfoLeft=Math.max(0,Math.ceil((this._touchGainInfoDue-Date.now())/1000));if(this.touchGainInfoLeft)this.later('touchGainInfo',tick,100)}
+            this.later('touchGainInfo',tick,100)
+        },
+        async closeTouchGainInfo(){
+            if(this.modal!=='touchGainInfo'||this.busy||this.dead||!this.visible||Date.now()<this._touchGainInfoDue)return
+            const epoch=this.session
+            if(!await save(this.dir,'touch_gain_seen','1')){if(this.modal==='touchGainInfo')this.info('阅读记录未保存','请检查应用数据目录后重试。');return}
+            if(this.dead||!this.visible||this.session!==epoch||this.modal!=='touchGainInfo')return
+            this.touchGainSeen=true;this.dismiss()
+        },
+        toggleTouchGain(){
+            if(!this.available()||!this.enhancementExpanded||this.resetBlocked)return
+            if(!this.touchGainEnabled&&!this.touchGainSeen){this.showTouchGainInfo();return}
+            return this.run('touchGain',async()=>{
+                if(typeof touchGainModule!=='function'){this.info('触控增强不可用','控制模块尚未就绪。');return}
+                const m=touchGainModule();if(!m){this.info('触控增强不可用','当前固件无法加载控制模块。');return}
+                const next=!this.touchGainEnabled,before=(await load(this.dir,'touch_gain_mode'))==='1'
+                if(next){const verified=touchGainResult(m.status());if(!verified.ok||!verified.available){this.info('暂不支持多机型适配','当前固件原生路径尚未通过核验，未改变启用选择。');return}}
+                if(!await save(this.dir,'touch_gain_mode',next?'1':'0')){this.info('触控增强未保存','请检查应用存储后重试。');return}
+                const configured=next?configureTouchGain(this.touchGainFactor):{ok:true}
+                const r=configured.ok?touchGainResult(next?m.enable():m.disable()):configured
+                if(!r.ok||r.enabled!==next)await save(this.dir,'touch_gain_mode',before?'1':'0')
+                await readTouchGain(this)
+                if(r.ok&&typeof syncTouchGainBoot==='function')await syncTouchGainBoot(this.dir,next&&this.persistent)
+                if(!r.ok||this.touchGainEnabled!==next)this.info('暂不支持多机型适配','当前原生触控路径尚未通过验证，已保留倍率设置，未强行启用。可上传运行日志。')
+                this.event('setting.change',{setting:'touch_gain',after:this.touchGainEnabled,ok:r.ok})
+            })
+        },
         async readPenTip(){
-            this.penTipSeen=(await load(this.dir,'pen_tip_seen'))==='1'
+            const read=this._penTipRead=(this._penTipRead||0)+1,epoch=this.session
+            const live=()=>!this.dead&&!this.resetBlocked&&this.session===epoch&&this._penTipRead===read
+            const seen=(await load(this.dir,'pen_tip_seen'))==='1'
+            if(!live())return
+            this.penTipSeen=seen
             if(!this.dir||this.resetBlocked){this.penTipAvailable=false;this.penTipState='待还原';return}
             const r=await penTipRun(this.dir,'status')
+            if(!live())return
             this.penTipAvailable=r.ok&&r.available===true;this.penTipEnabled=!!r.enabled
             this.penTipState=!r.ok?'读取失败':r.enabled?'已启用':r.available?'已关闭':'暂不支持'
         },
@@ -511,54 +696,105 @@ echo READY`
             await this.run('penTip',async()=>{if(!await updatePenTipState(this,next))await this.readPenTip()})
         },
         async readEnhancementSleep(){
+            const epoch=this.session,version=this._sleepVersion||0
+            const live=()=>!this.dead&&!this.resetBlocked&&this.session===epoch&&(this._sleepVersion||0)===version
             if(typeof this.readSleep==='function'){
-                try{await this.readSleep()}catch(_){this.sleepAvailable=false;this.sleepState='读取失败'}
+                try{await this.readSleep()}catch(_){if(live()){this.sleepAvailable=false;this.sleepState='读取失败';this._sleepNeedsRead=true}}
             }
-            this.sleepSeen=(await load(this.dir,'sleep_seen'))==='1'
+            if(!live())return
+            const seen=(await load(this.dir,'sleep_seen'))==='1'
+            if(live())this.sleepSeen=seen
         },
         async monitor(){
             if(this.polling||!this.visible||this.dead) return
             this.polling=true
+            const epoch=this.session
             try {
-                const {cores,b,gpu}=readings(await sh(MONITOR))
-                if(!this.dead && this.visible){this.cores=cores; this.battery=b; this.gpuMHz=gpu}
+                const raw=await sh(MONITOR)
+                if(this.dead || !this.visible || epoch!==this.session)return
+                // Leave unchanged reactive objects in place. Polling should not
+                // rebuild core tiles or battery bindings when readings are stable.
+                if(raw===this._monitorRaw)return
+                this._monitorRaw=raw
+                const {cores,b,gpu}=readings(raw)
+                if(cores.length!==this.cores.length || cores.some((c,i)=>c.id!==this.cores[i].id || c.ghz!==this.cores[i].ghz))this.cores=cores
+                if(Object.keys(b).some(k=>b[k]!==this.battery[k]))this.battery=b
+                if(gpu!==this.gpuMHz)this.gpuMHz=gpu
             } finally {this.polling=false}
         },
-        async readSettings(){
-            const resetMarker=await sh('if [ -e '+this.dir+'/reset.pending ] || [ -L '+this.dir+'/reset.pending ]; then echo RESET_PENDING; else echo RESET_CLEAR; fi')
-            this.resetBlocked=resetMarker==='RESET_PENDING'
+        async readSettings(identity){
+            if(this._settingsReading)return this._settingsReading
+            const pending=(async()=>{
+            const epoch=this.session,initial=!this.ready,busy=this.busy,token=identity&&identity.startupToken
+            let initialModel
+            const live=()=>!this.dead&&(!token||(!this._startupCancelled&&this._startupToken===token))&&(initial||(this.session===epoch&&this.busy===busy))
+            if(!live())return
             if(!this.ready){
-                const board=await sh('get_pcba_version 2>/dev/null | head -1')
-                const dt=await sh('cat /proc/device-tree/model 2>/dev/null | tr -d "\\000"')
+                const board=identity?identity.board:await sh('get_pcba_version 2>/dev/null | head -1')
+                if(!live())return
+                const dt=identity?identity.dt:await sh('cat /proc/device-tree/model 2>/dev/null | tr -d "\\000"')
+                if(!live())return
                 this._p5=board==='Almond_V0';this.autoClass=detectModel(board,dt)
-                let mode=await load(this.dir,'model_mode')
-                if(this.autoClass==='D' && !MODEL_MODES.includes(await load(this.dir,'model_route_v110'))){
-                    mode='D';if(await save(this.dir,'model_mode',mode))await save(this.dir,'model_route_v110','D')
+                const savedModel=await load(this.dir,'model_mode');if(!live())return;initialModel=savedModel
+                this.applyModel(savedModel)
+            }
+            if(typeof recoverPendingReset==='function')await recoverPendingReset(this)
+            if(!live())return
+            const resetMarker=await sh('if [ -e '+this.dir+'/reset.pending ] || [ -L '+this.dir+'/reset.pending ]; then echo RESET_PENDING; else echo RESET_CLEAR; fi')
+            if(!live())return
+            this.resetBlocked=resetMarker!=='RESET_CLEAR'
+            if(!this.ready){
+                let mode=initialModel
+                if(this.autoClass==='D'){
+                    const route=await load(this.dir,'model_route_v110');if(!live())return
+                    if(!MODEL_MODES.includes(route)){
+                        mode='D';const saved=await save(this.dir,'model_mode',mode);if(!live())return
+                        if(saved){await save(this.dir,'model_route_v110','D');if(!live())return}
+                    }
                 }
                 this.applyModel(mode)
                 if(!MODEL_MODES.includes(mode) && this.dir)this.show('model','选择机型')
             }
             const record=Number(await load(this.dir,'target_fps'))
+            if(!live())return
             this.savedFps=LEVELS.includes(record)?record:0
-            const kb=await logKB();this.logSizeText=kb===null?'–':sizeText(kb)
             await this.readSilent()
+            if(!live())return
             await this.readEnhancementSleep()
+            if(!live())return
             await this.readPenTip()
+            if(!live())return
+            if(typeof readTouchGain==='function')await readTouchGain(this)
+            if(!live())return
             await this.readStartup()
+            if(!live())return
+            if(typeof restoreTouchGainChoice==='function')await restoreTouchGainChoice(this)
+            if(typeof syncTouchGainBoot==='function'&&!this.resetBlocked)await syncTouchGainBoot(this.dir,(await load(this.dir,'touch_gain_mode'))==='1')
+            if(!live())return
             const native=nativeClass(modelClass(this))?probeNativeFps():null
             const actual=native && LEVELS.includes(native.fps)?native.fps:0
             if(nativeClass(modelClass(this)))this.appliedFps=actual
             if(!this.resetBlocked && !nativeSafety().blocked && !this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=45 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
+            if(!live())return
             this.fps=(!this.persistent && actual) || this.savedFps || this.fallback
+            })()
+            this._settingsReading=pending
+            try{return await pending}finally{if(this._settingsReading===pending)this._settingsReading=null}
         },
         async readSilent(){
+            const read=this._silentRead=(this._silentRead||0)+1,epoch=this.session,busy=this.busy,silent=this.silent
+            const live=()=>!this.dead&&this.session===epoch&&this._silentRead===read&&this.busy===busy&&this.silent===silent
             if(this.resetBlocked){this.silentAvailable=false;this.silentState='待还原';this.silent=false;return}
             const prepared=speakerControl()?await speakerPrepare(this.dir):false
+            if(!live())return
             const result=prepared?await speakerRun(this.dir,'status'):{ok:false,error:'command'}
+            if(!live())return
+            const seen=(await load(this.dir,'silent_seen'))==='1'
+            if(!live())return
             this.silentAvailable=!!result.ok
             this.silentState=result.ok?(result.route==='blocked'?'已启用':result.route==='ready'?'已关闭':'状态异常'):(result.error==='unsupported'?'暂不支持':'读取失败')
             this.silent=result.ok&&result.route==='blocked'
-            this.silentSeen=(await load(this.dir,'silent_seen'))==='1'
+            this.silentSeen=seen
         },
         showSilentInfo(){
             if(!this.available())return
@@ -625,19 +861,29 @@ echo READY`
             return true
         },
         async readStartup(){
+            const read=this._startupRead=(this._startupRead||0)+1,epoch=this.session,cls=modelClass(this),busy=this.busy
+            const before={extreme:this.extreme,persistent:this.persistent,silent:this.silent}
+            const live=()=>!this.dead&&this.session===epoch&&this._startupRead===read&&modelClass(this)===cls&&this.busy===busy&&Object.keys(before).every(k=>this[k]===before[k])
             const s=await startup(this.dir)
+            if(!live())return
             const savedExtreme=(await load(this.dir,'extreme_mode'))==='1'
-            this.extreme=savedExtreme && modelClass(this)==='C'
-            if(savedExtreme && !this.extreme && !nativeSafety().blocked)await save(this.dir,'extreme_mode','0')
-            if(!nativeSafety().blocked && this.extreme && !this.gpuMax)this.gpuMax=await gpuCeiling(this.dir)
-            this.persistent=!!s && s.active && (modelClass(this)!=='D'||this.silent)
-            this.hasHook=!!s && s.match==='1/1'
+            if(!live())return
+            const extreme=savedExtreme&&cls==='C'
+            if(savedExtreme&&!extreme&&!nativeSafety().blocked){await save(this.dir,'extreme_mode','0');if(!live())return}
+            let gpuMax=this.gpuMax
+            if(!nativeSafety().blocked&&extreme&&!gpuMax){gpuMax=await gpuCeiling(this.dir);if(!live())return}
             if(s&&!this.resetBlocked&&!this._penTipBootReconciled&&typeof syncPenTipBoot==='function'){
-                if(!await syncPenTipBoot(this.dir,s.active&&(await load(this.dir,'pen_tip_mode'))==='1')){
-                    this.persistNote='智能笔头开机入口未同步，请刷新重试';return
-                }
+                const selected=(await load(this.dir,'pen_tip_mode'))==='1'
+                if(!live())return
+                const ok=await syncPenTipBoot(this.dir,s.active&&selected)
+                if(!live())return
+                if(!ok){this.persistNote='智能笔头开机入口未同步，请刷新重试';return}
                 this._penTipBootReconciled=true
             }
+            if(s&&!this.resetBlocked&&typeof syncTouchGainBoot==='function'&&!this._touchBootReconciled){const selected=(await load(this.dir,'touch_gain_mode'))==='1';if(!live())return;await syncTouchGainBoot(this.dir,s.active&&selected);if(!live())return;this._touchBootReconciled=true}
+            this.extreme=extreme;this.gpuMax=gpuMax
+            this.persistent=!!s&&s.active&&(cls!=='D'||this.silent)
+            this.hasHook=!!s&&s.match==='1/1'
             this.event('startup.inspect',{hook:this.hasHook,enabled:this.persistent,stage:'hook',ok:!!s})
             this.persistState=modelClass(this)==='D'&&!this.silent?'暂不支持':!s?'未知':this.persistent?(this.hasHook?'已开启':'本次开启'):'已关闭'
             this.persistNote=nativeSafety().blocked&&this.silent?'开机仅恢复无声模式；帧率暂不支持':modelClass(this)==='D'?D_CLASS_DESCRIPTION:!s?'无法核实开机入口':!this.persistent?'开机不应用，保留已选设置':!this.hasHook?'缺少开机入口，请刷新':modelClass(this)==='C'?'开机恢复时会短暂显示恢复页':this.silent?'开机恢复帧率及无声模式':this.extreme?'开机恢复帧率和极致模式':'开机恢复已保存的设置'
@@ -660,7 +906,7 @@ echo READY`
             }
             this.later('persistProgress',pulse,180)
             let ok=false
-            try{ok=await setStartup(this.dir,next,this.fps,modelClass(this))}
+            try{ok=await setStartup(this.dir,next,this.fps,modelClass(this));if(ok&&typeof syncTouchGainBoot==='function')ok=await syncTouchGainBoot(this.dir,next&&(await load(this.dir,'touch_gain_mode'))==='1')}
             finally{this._persistProgress++;if(this._jobs)clearTimeout(this._jobs.persistProgress)}
             this.event('startup.change',{enabled:next,model:modelClass(this),fps:this.fps,stage:'persist',ok})
             if(this._journal)await this._journal.flush()

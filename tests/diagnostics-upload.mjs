@@ -49,7 +49,9 @@ env.save=async(_dir,_file,body)=>{posted=JSON.parse(body);return saveOk}
 async function upload(confirmed){
  const target=page();target.send=async()=>{};const pending=target.doUploadLog()
  for(let n=0;n<50 && target.modal!=='note';n++)await Promise.resolve()
- assert.equal(target.modal,'note');target.suppText='explicit optional note';target.finishNote(confirmed);await pending
+ assert.equal(target.modal,'note');target.suppText='explicit optional note';target.finishNote(confirmed);
+ for(let n=0;n<20;n++){await Promise.resolve();for(const [id,job] of [...timers])if(job.ms===0){timers.delete(id);job.fn()}}
+ await pending
  return target
 }
 const uploaded=await upload(true)

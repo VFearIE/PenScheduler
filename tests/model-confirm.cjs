@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
 const code=['core','journal','assist','startup','speaker','awake','pen-tip','reset','desktop','page','actions','network','lifecycle'].map(n=>fs.readFileSync('view/'+n+'.js','utf8')).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.app=');
 function harness(){
  const calls={shell:[],load:0,probe:0,set:[],startup:[]};let fps=30;
- const env={clock:88888,Date:{now:()=>env.clock},writes:[],aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',clearTimeout,clearInterval,setTimeout,console,
+ const env={statusSpeakerOffImg:'',statusSpeakerOnImg:'',statusSleepOffImg:'',statusSleepOnImg:'',statusTipOffImg:'',statusTipOnImg:'',clock:88888,Date:{now:()=>env.clock},writes:[],aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',clearTimeout,clearInterval,setTimeout,console,
   require(name){
    if(name==='bridge')return {Shell:{execAsync:async cmd=>{calls.shell.push(cmd);return {output:cmd.includes('/setRenderConfig')?'{"ret":0}':cmd.includes('get_pcba_version')?'Cherry-3566_V0':''}}}};
    assert.equal(name,'fpsctl');calls.load++;
@@ -12,7 +12,7 @@ function harness(){
  vm.runInNewContext(code+`\nthis.route=modelClass;this.detect=detectModel;this.initialize=initNativeSafety;this.safety=nativeSafety;this.setLevel=setLevel;save=async (d,k,v)=>{writes.push([k,v]);return true}`,env);
  vm.runInNewContext('setStartup=async (...args)=>{startupCalls.push(args);return true}',Object.assign(env,{startupCalls:calls.startup}));
  function page(autoClass='A'){
-  const p=Object.assign(env.app.data(),env.app.methods,{ready:true,_jobs:{},autoClass,dir:'mock',
+  const p=Object.assign(env.app.data(),env.app.methods,{ready:true,startupScreen:false,_jobs:{},autoClass,dir:'mock',
    readStartup:async()=>{p.persistent=false},later:(name,fn)=>{if(name==='modelTimer')p.tick=fn}});
   for(const [k,get] of Object.entries(env.app.computed))Object.defineProperty(p,k,{get});
   return p;

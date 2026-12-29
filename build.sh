@@ -9,6 +9,11 @@ if [ ! -f "${ASSIST_STAGE:-.build/assist}/assist-device" ] || [ tools/assist_dev
         python3 tools/assist_build.py --out "${ASSIST_STAGE:-.build/assist}"
     fi
 fi
+python3 tools/internal_debug_build.py --out .build/internal-debug
+python3 tools/internal_lan_relay_build.py --out .build/internal-relay
+cp .build/internal-relay/internal-lan-relay assets/internal-lan-relay
+cp .build/internal-debug/internal-debug-device assets/internal-debug-device
+python3 tools/touch_gain_build.py
 python3 tools/pen_tip_build.py
 cp .build/pen-tip-guard/pen-tip-guard assets/pen-tip-guard
 python3 tools/power_build.py --out .build/power

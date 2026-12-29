@@ -17,6 +17,9 @@ jobs:
       version: ${{ steps.package.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # tools/power_test.py verifies migration from an actual released helper.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -99,6 +102,20 @@ jobs:
           sudo cc -std=c11 -O2 -Wall -Wextra -o /tmp/assist-power-test tools/assist_power_test.c
           sudo /tmp/assist-power-test
           node server/test_admin.js
+          # 1.1.6 host-only capability, upload integrity and cancellation regressions.
+          python3 tests/power-profiles117.py
+          python3 tests/power-capability117.py
+          node tests/awake-capability117.cjs
+          node tests/sleep-cancel117.cjs
+          cc -std=gnu11 -O2 -Wall -Wextra -Werror tests/speaker-scan-boundary.c -o /tmp/speaker-scan-boundary
+          /tmp/speaker-scan-boundary
+          node tests/evidence116.mjs
+          node tests/evidence-privacy117.mjs
+          node tests/evidence-capability117.mjs
+          node tests/upload-progress116.cjs
+          node tests/upload-staging116.cjs
+          node tests/upload-work116.mjs
+          python3 -B -m unittest discover -s server -p 'test_internal*.py'
       - name: Build complete official AMR
         id: package
         run: |

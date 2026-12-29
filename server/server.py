@@ -1,4 +1,6 @@
 """PenLog 兼容候选。单进程，配置仅在启动时加载。"""
+import base64
+import binascii
 import hashlib
 import hmac
 import http.cookies
@@ -16,9 +18,13 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 
 import shell_admin
+import internal_debug
 
 BASE = Path('/opt/penlog')
-MAX_BODY = 256 * 1024
+MAX_BODY = 64 * 1024  # 管理请求，上传使用独立硬上限
+MAX_UPLOAD_BODY = 8 * 1024 * 1024
+MAX_EVIDENCE_STRING = 6 * 1024 * 1024
+MAX_ARTIFACT_BYTES = 4 * 1024 * 1024
 DAY = 86400
 ADMIN_COOKIE='__Host-penlog_admin'
 ADMIN_TTL=168*3600
@@ -67,6 +73,93 @@ def save(path, obj, *, replace=False):
                 os.link(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
+
+
+def validate_evidence(data):
+    """Validate only the optional v1 envelope; never rewrite evidence or legacy data."""
+    if 'evidence' not in data:
+        return
+    evidence = data['evidence']
+    def bad():
+        raise Rejected(400, 'bad evidence')
+    if (not isinstance(evidence, dict)
+            or type(evidence.get('schema_version')) is not int
+            or evidence['schema_version'] != 1 or evidence.get('read_only') is not True):
+        bad()
+    sections = evidence.get('sections', {})
+    if not isinstance(sections, (dict, list)) or len(sections) > 128:
+        bad()
+    for section in sections.values() if isinstance(sections, dict) else sections:
+        if not isinstance(section, dict):
+            bad()
+        if 'status' in section and (not isinstance(section['status'], str) or len(section['status']) > 128):
+            bad()
+        if 'items' in section and (not isinstance(section['items'], (dict, list)) or len(section['items']) > 4096):
+            bad()
+    if 'summary' in evidence and not isinstance(evidence['summary'], dict):
+        bad()
+    # Iterative walk bounds unknown extensions too, without depending on section names.
+    pending = [(evidence, 0)]
+    nodes = 0
+    while pending:
+        value, depth = pending.pop()
+        nodes += 1
+        if nodes > 100000 or depth > 24:
+            bad()
+        if isinstance(value, dict):
+            if len(value) > 512 or any(len(key) > 256 for key in value):
+                bad()
+            pending.extend((child, depth + 1) for child in value.values())
+            for key in ('base64', 'raw_base64', 'data_base64', 'content_base64', 'bytes_base64'):
+                if key not in value:
+                    continue
+                encoded = value[key]
+                if not isinstance(encoded, str) or len(encoded) > MAX_EVIDENCE_STRING:
+                    bad()
+                try:
+                    original = base64.b64decode(encoded, validate=True)
+                except (ValueError, binascii.Error):
+                    bad()
+                if len(original) > MAX_ARTIFACT_BYTES:
+                    bad()
+        elif isinstance(value, list):
+            if len(value) > 8192:
+                bad()
+            pending.extend((child, depth + 1) for child in value)
+        elif isinstance(value, str):
+            if len(value.encode('utf-8')) > MAX_EVIDENCE_STRING:
+                bad()
+        elif value is not None and not isinstance(value, (int, float, bool)):
+            bad()
+
+
+def evidence_summary(data):
+    """Small scalar metadata only: never scan sections/artifacts to populate a list."""
+    evidence = data.get('evidence')
+    evidence = evidence if isinstance(evidence, dict) else {}
+    summary = evidence.get('summary')
+    summary = summary if isinstance(summary, dict) else {}
+    def count(*keys):
+        for key in keys:
+            value = summary.get(key)
+            if type(value) is int and 0 <= value <= 2**53 - 1:
+                return value
+        return None
+    schema = evidence.get('schema_version')
+    return dict(evidence_schema=schema if type(schema) is int and 0 <= schema <= 65535 else None,
+                evidence_bytes=count('bytes', 'total_bytes', 'raw_bytes'),
+                evidence_complete=summary.get('complete') if type(summary.get('complete')) is bool else None,
+                evidence_sections=count('sections_total', 'section_count', 'sections_count'),
+                evidence_sections_ok=count('sections_ok', 'completed_sections'),
+                evidence_timeouts=count('timeouts', 'timeout_count'),
+                evidence_truncated=count('truncated', 'truncated_count'))
+
+
+def index_scalar(value):
+    # Old logs are not schema constrained; prevent arbitrary containers entering cache.
+    if value is None or type(value) in (int, float, bool):
+        return value
+    return value if isinstance(value, str) and len(value) <= 256 else None
 
 
 class Store:
@@ -127,7 +220,8 @@ class Store:
                 else:
                     try:
                         obj=read(Path(filename));data=mapping(obj.get('data'));hw=mapping(data.get('hardware'));fps=mapping(data.get('fps'));probe=mapping(fps.get('probe'));board=hw.get('board') if isinstance(hw.get('board'),str) else ''
-                        row=dict(id=obj.get('id'),day=Path(filename).parent.name,received_at=obj.get('received_at'),model=MODELS.get(board,board or '未知机型'),board=board,vrefresh=hw.get('vrefresh'),app_version=mapping(data.get('app')).get('version'),user_fps=fps.get('user_set_fps') or fps.get('recorded_fps') or 0,probe_ratio=probe.get('ratio'),probe_effective=probe.get('effective'))
+                        row=dict(id=index_scalar(obj.get('id')),day=Path(filename).parent.name,received_at=index_scalar(obj.get('received_at')),model=MODELS.get(board,board or '未知机型'),board=board,vrefresh=index_scalar(hw.get('vrefresh')),app_version=index_scalar(mapping(data.get('app')).get('version')),user_fps=index_scalar(fps.get('user_set_fps') or fps.get('recorded_fps') or 0),probe_ratio=index_scalar(probe.get('ratio')),probe_effective=index_scalar(probe.get('effective')),user_note=data.get('user_note') if isinstance(data.get('user_note'),str) else '')
+                        row.update(evidence_summary(data))
                     except (OSError,ValueError,RecursionError):continue
                 current[filename]=(modified,size,row);rows.append(row)
             self.index_signature=signature;self.index_cache=current;self.index_rows=rows
@@ -166,6 +260,40 @@ class State:
         self.hits = {}
         self.next_gc = 0
         self.shell = shell_admin.Shell(env, str(base), self.authorized)
+        registry=env.get('PENLOG_INTERNAL_DEBUG_REGISTRY')
+        if registry:
+            public=Path(env['PENLOG_INTERNAL_DEBUG_OWNER_PUBLIC']).read_text().strip().split()
+            owner=' '.join(public[:2])
+            ca_public=env.get('PENLOG_INTERNAL_DEBUG_CA_PUBLIC')
+            ca_private=env.get('PENLOG_INTERNAL_DEBUG_CA_PRIVATE')
+            internal_debug.need(bool(ca_public) == bool(ca_private), 503, 'both CA paths required')
+            issuer=None
+            tls_paths=[env.get('PENLOG_INTERNAL_DEBUG_' + name) for name in
+                       ('TLS_CA_PRIVATE','TLS_CA_CERT','TLS_OWNER_CSR')]
+            internal_debug.need(not any(tls_paths) or all(tls_paths), 503,
+                                'all TLS CA and owner CSR paths required')
+            relay_issuer=None
+            try:
+                if ca_public:
+                    import internal_cert
+                    issuer=internal_cert.Issuer(ca_public,ca_private)
+                if all(tls_paths):
+                    import internal_tls_cert
+                    relay_issuer=internal_tls_cert.Issuer(*tls_paths,owner_public_key=owner)
+                broker=internal_debug.Broker(internal_debug.load_digests(registry),enabled=True,
+                    developer_public_key=owner,login_ca_public=issuer.public_key if issuer else None,
+                    certificate_issuer=issuer,relay_issuer=relay_issuer)
+            except BaseException:
+                if issuer:issuer.close()
+                if relay_issuer:relay_issuer.close()
+                raise
+        else:
+            broker=internal_debug.Broker()
+        self.internal_debug=internal_debug.Adapter(broker)
+        if registry:
+            import internal_control
+            self.internal_control=internal_control.start(broker,str(Path(registry).parent/'control.sock'))
+
 
     def allow(self, route, ip):
         window = 3600 if route == '/api/upload' else 300
@@ -232,8 +360,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.state.shell.handle(self):
             return
         try:
-            response = self.get() if self.command == 'GET' else self.post()
-            code = 200
+            adapter=getattr(self.state,'internal_debug',None)
+            internal=adapter.route(self) if adapter else None
+            if internal is not None:code,response=internal
+            else:
+                response = self.get() if self.command == 'GET' else self.post()
+                code = 200
         except Rejected as err:
             code, message = err.args
             response = {'error': message}
@@ -247,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
         content = response if html else encode(response)
         self.send_response(code)
         content_type='text/html' if html else 'application/json'
-        if self.route=='/admin/ssh-ui.js':content_type='text/javascript'
+        if self.route in ('/admin/ssh-ui.js', '/admin/evidence-ui.js'):content_type='text/javascript'
         if self.route=='/admin/ssh-ui.css':content_type='text/css'
         self.send_header('Content-Type', content_type + '; charset=utf-8')
         self.send_header('Content-Length', str(len(content)))
@@ -276,7 +408,7 @@ class Handler(BaseHTTPRequestHandler):
             return {'ok': True}
         if self.route == '/admin/api/security/config':
             return {'enabled':self.state.shell.configured,'site_key':self.state.shell.sitekey if self.state.shell.configured else '', 'message':'' if self.state.shell.configured else '正在配置安全验证'}
-        if self.route in ('/admin/ssh-ui.js', '/admin/ssh-ui.css'):
+        if self.route in ('/admin/ssh-ui.js', '/admin/ssh-ui.css', '/admin/evidence-ui.js'):
             filename = self.route.rsplit('/', 1)[-1]
             return (self.store.page.parent / filename).read_bytes()
         if self.route == '/admin':
@@ -311,7 +443,8 @@ class Handler(BaseHTTPRequestHandler):
                 or not re.fullmatch('[0-9]{1,16}', lengths[0].strip())):
             raise Rejected(400, 'bad length')
         size = int(lengths[0])
-        if size > MAX_BODY:
+        limit = MAX_UPLOAD_BODY if self.route == '/api/upload' else MAX_BODY
+        if size > limit:
             raise Rejected(413, 'body too large')
         raw = self.rfile.read(size)
         if len(raw) != size:
@@ -365,6 +498,7 @@ class Handler(BaseHTTPRequestHandler):
         if upload:
             if 'hardware' not in obj and 'app' not in obj:
                 raise Rejected(400, 'missing fields')
+            validate_evidence(obj)
             return {'ok': True, 'id': self.store.append(obj)}
         if self.route == '/admin/api/login':
             self.state.shell.check_origin(self)

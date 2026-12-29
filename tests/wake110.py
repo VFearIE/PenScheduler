@@ -18,9 +18,13 @@ with tempfile.TemporaryDirectory(dir='/tmp') as tmp,socket.socket(socket.AF_UNIX
  p=S.Popen(['/bin/sh','boot.sh','applied'],cwd=d,env={**os.environ,'PATH':tmp+':'+os.environ['PATH']})
  try:
   wait(lambda:(d/'hold.status').exists());assert not calls();put('screen','screen_on=0');wait(lambda:'sleep' in (d/'hold.events').read_text());assert not calls()
-  put('uptime','250.0 50.0');put('screen','screen_on=1');wait(lambda:len(calls())==1);time.sleep(.2);assert len(calls())==1;assert (d/'target_fps').read_text().strip()=='60'
-  put('uptime','300.0 50.0');wait(lambda:len(calls())==2);time.sleep(.2);assert len(calls())==2
+  put('uptime','250.0 50.0');put('screen','screen_on=1');wait(lambda:'wake' in (d/'hold.events').read_text());time.sleep(.25);assert not calls();assert (d/'target_fps').read_text().strip()=='60'
+  put('uptime','300.0 50.0');wait(lambda:'resume-gap' in (d/'hold.events').read_text());time.sleep(.25);assert not calls()
+  for cycle in range(3):
+   put('screen','screen_on=0');time.sleep(.1);put('screen','screen_on=1');time.sleep(.15);assert not calls()
+  put('stat',' '.join(['111','(miniapp)','S']+['0']*18+['99','0']));wait(lambda:len(calls())==1);time.sleep(.2);assert len(calls())==1
+  assert (d/'hold.status').read_text().strip()=='111-99 1'
   (d/'boot.sh').rename(d/'boot.sh.disabled');assert p.wait(timeout=3)==0
-  print('PASS same PID wake reapplies exactly once; suspend gap recovery; no sleep apply; saved target preserved')
+  print('PASS same desktop wake/gap/repeated cycles: zero apply; new start identity restores once; target preserved')
  finally:
   if p.poll() is None:p.terminate();p.wait(timeout=3)

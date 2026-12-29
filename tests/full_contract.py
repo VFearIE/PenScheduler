@@ -9,7 +9,7 @@ js=r'''
 import fs from 'node:fs'
 const lib=fs.readFileSync('src/lib/report.js')
 const {collectInfo,utf8,hmacSha256,toHex}=await import('data:text/javascript;base64,'+lib.toString('base64'))
-const info=JSON.parse(fs.readFileSync('evidence/synthetic.json'));
+const info=JSON.parse(fs.readFileSync((process.env.PS_TEST_EVIDENCE_DIR||'evidence')+'/synthetic.json'));
 info.user_note="中文 ' 换行\n第二行"
 const body=JSON.stringify(info),ts=String(Math.floor(Date.now()/1000))
 const sig=toHex(hmacSha256(utf8(fs.readFileSync(0,'utf8')),utf8(body+ts)))

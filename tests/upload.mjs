@@ -6,6 +6,7 @@ import {createHmac} from 'node:crypto'
 const read=p=>fs.readFileSync(p,'utf8')
 const lib=await import('data:text/javascript;base64,'+Buffer.from(read('src/lib/report.js')).toString('base64'))
 const legacy=JSON.parse(read('tests/legacy-fields.json'))
+const fixtureDir=process.env.PS_TEST_EVIDENCE_DIR||'evidence'
 const source=['core','journal','assist','startup','speaker','awake','pen-tip','reset','desktop','page','actions','network','lifecycle'].map(n=>read(`view/${n}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{ createAssist \}\s*$/gm,'').replace(/^export default/m,'this.page=').replace('__VERSION__','1.0.9')
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function test(reject){
@@ -40,7 +41,7 @@ async function test(reject){
  vm.runInNewContext(source+'\nthis.initialize=initNativeSafety;this.safety=nativeSafety',env)
  await env.initialize('RK3562_Y02_V0')
  assert.equal(env.safety().blocked,false)
- const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},dir:'/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/data',ready:true,fps:48,autoClass:'A'})
+ const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},dir:'/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/data',ready:true,startupScreen:false,fps:48,autoClass:'A'})
  try{
  const pending=p.doUploadLog()
  for(let n=0;n<350&&p.modal!=='note';n++)await sleep(30)
@@ -54,7 +55,7 @@ async function test(reject){
  const absent=legacy.filter(key=>{const [g,k]=key.split('.');return !(k in posted[g])})
  console.log('PASS',reject?'rejected':'accepted','levels',levels.join(' -> '),'read calls',reads,'legacy keys',legacy.length-absent.length+'/'+legacy.length,'unmatched',absent.join(','))
  assert.deepEqual(absent,['engine.listen_ports','engine.miniapp_fds','engine.sockets','engine.sockets2','system.bootargs'])
- if(process.argv.includes('--fixture'))fs.writeFileSync(reject?'evidence/rejected.json':'evidence/synthetic.json',body)
+ if(process.argv.includes('--fixture')){fs.mkdirSync(fixtureDir,{recursive:true});fs.writeFileSync(fixtureDir+(reject?'/rejected.json':'/synthetic.json'),body)}
  } finally{p.onUnload()}
 }
 await test(false);await test(true)

@@ -1,0 +1,7 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const code=(fs.readFileSync('view/page.js','utf8')+'\n    }\n}').replace(/^export default/m,'this.root=');
+const ctx={console,modelClass:()=> 'C',load:async(d,k)=>k==='extreme_mode'?'1':k==='touch_gain_mode'?'1':'0',startup:async()=>({active:true,hook:'/userdisk/skip_re/skip_login.sh',match:'1/1'}),nativeSafety:()=>({blocked:false}),syncPenTipBoot:async()=>true,syncTouchGainBoot:async()=>true,gpuCeiling:async()=>800};
+vm.runInNewContext(code,ctx);const p={dir:'/fixture',session:1,busy:'',dead:false,extreme:false,gpuMax:0,persistent:false,silent:false,resetBlocked:false,event(){}};
+(async()=>{await ctx.root.methods.readStartup.call(p);assert.equal(p.extreme,true);assert.equal(p.persistent,true);assert.equal(p.hasHook,true);assert.equal(p.persistState,'已开启');assert.equal(p._touchBootReconciled,true);console.log('PASS P5 saved extreme-mode change does not invalidate startup switch readback or touch hook synchronization')})().catch(e=>{console.error(e);process.exitCode=1});
+
+(async()=>{const startupSrc=fs.readFileSync('view/startup.js','utf8').split('async function editHook')[0];for(const sep of ['\n','\r\n']){const env={quote:s=>s,sh:async()=>['/userdisk/skip_re/skip_login.sh','1/1','on'].join(sep)};vm.runInNewContext(startupSrc+';this.check=startup',env);const s=await env.check('/fixture');assert(s.active);assert.equal(s.match,'1/1')}console.log('PASS startup parser preserves LF and CRLF hook/on results')})().catch(e=>{console.error(e);process.exitCode=1});

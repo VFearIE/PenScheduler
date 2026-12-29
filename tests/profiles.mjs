@@ -10,6 +10,8 @@ for (const [physical,width,height,direction,count] of cases){
  for(const base of ['/userdata','/userdisk','/userdisk/secondary']){
  for(const mode of ['auto','portrait','landscape']){
  const mock=cmd=>{
+    const bounded=cmd.match(/^timeout -k 1 \d+ sh -c '([\s\S]*)'$/)
+    if(bounded)cmd=bounded[1].split("'\\''").join("'")
     if(cmd.startsWith('get_pcba_version'))return 'RK3562_Y02_V0'
     if(cmd.startsWith('cat /etc/'))return JSON.stringify({screen:{width,height,direction}})
     if(cmd.startsWith('head -1 /sys/class/drm'))return physical
@@ -17,9 +19,9 @@ for (const [physical,width,height,direction,count] of cases){
     if(cmd.includes('/target_fps'))return '48'
     return ''
  }
- const env={setTimeout,clearTimeout,clearInterval,console:{warn(){}},aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',require:name=>{if(name==='bridge')return {Shell:{execAsync:async cmd=>({output:mock(cmd)})}};throw Error()},$dataDir:base+rel+'//data/'}
+ const env={statusSpeakerOffImg:'',statusSpeakerOnImg:'',statusSleepOffImg:'',statusSleepOnImg:'',statusTipOffImg:'',statusTipOnImg:'',setTimeout,clearTimeout,clearInterval,console:{warn(){}},aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',require:name=>{if(name==='bridge')return {Shell:{execAsync:async cmd=>({output:mock(cmd)})}};throw Error()},$dataDir:base+rel+'//data/'}
  vm.runInNewContext(script+'\nthis.safety=nativeSafety',env)
- const p=Object.assign(env.page.data(),env.page.methods)
+ const p=Object.assign(env.page.data(),env.page.methods,{playStartupEntry(){this.startupEntryDone=true;return Promise.resolve()},exitStartupScreen(finish){this.finishStartupScreen.call(this);if(finish)finish()}})
  for(const [key,get] of Object.entries(env.page.computed))Object.defineProperty(p,key,{get})
  await env.page.mounted.call(p)
  assert.equal(env.safety().blocked,false);assert.equal(env.safety().cls,'A')

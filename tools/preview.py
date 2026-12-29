@@ -5,14 +5,14 @@ html=P('view/template.html').read_text().split('<template>')[1].split('</templat
 html=html.replace('class="name">笔上调度','class="name">笔上调度{{ sw > 340 ? " · 演示" : "" }}').replace('class="rail"','class="rail" :class="isPortraitV?\'vertical\':\'horizontal\'"')
 css=P('src/pages/index/index.less').read_text()
 code='\n'.join(P('view/'+s+'.js').read_text() for s in ['core','startup','page','actions','network','lifecycle'])
-core=code[code.index('const APP_VERSION'):code.index('// Bridge')]+code[code.index('function readings'):code.index('function sizeText')]
+core=code[code.index('const APP_VERSION'):code.index('// Bridge')]+code[code.index('function readings'):code.index('// Count completed output')]
 # 仅复用机型识别与分类，预览不引入设备接口。
 core+=code[code.index('const MODEL_MODES'):code.index('function fpsctl()')]
 core+="\nconst MOTION_SAMPLE='',sh=async()=>'',parseMotionSample=()=>({rate:'',stats:'离线预览'})\n"
 code=core+code[code.index('const px ='):code.index('        async monitor()')]+code[code.index('        // selectedFps'):code.index('        stopDrive()')]+code[code.index('        askConfirm('):code.index('        runConfirmed()')]
 code=code.replace('export default','const root=').replace('__VERSION__',json.loads(P('package.json').read_text())['version'])
 vue=P('node_modules/vue/dist/vue.global.prod.js').read_text()
-extras=';'.join('const '+name+'='+json.dumps('data:image/png;base64,'+base64.b64encode(P(path).read_bytes()).decode()) for name,path in [('sleepSunOnImg','images/sleep-moon-on.png'),('sleepSunOffImg','images/sleep-moon-off.png'),('enhancementChevronImg','images/enhancement-chevron.png'),('penTipOffImg','images/pen-tip-off.png'),('penTipOnImg','images/pen-tip-on.png')])+';'
+extras=';'.join('const '+name+'='+json.dumps('data:image/png;base64,'+base64.b64encode(P(path).read_bytes()).decode()) for name,path in [('sleepSunOnImg','images/sleep-moon-on.png'),('sleepSunOffImg','images/sleep-moon-off.png'),('enhancementChevronImg','images/enhancement-chevron.png'),('penTipOffImg','images/pen-tip-off.png'),('penTipOnImg','images/pen-tip-on.png'),('touchGainOffImg','images/touch-gain-off.png'),('touchGainOnImg','images/touch-gain-on.png'),('statusTouchOffImg','images/status-touch-off.png'),('statusTouchOnImg','images/status-touch-on.png')])+';'
 icon=base64.b64encode(P('images/about_icon.png').read_bytes()).decode()
 preview='''<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>笔上调度 · 离线交互演示</title><style>
 *{box-sizing:border-box}body{margin:0;background:#edf2f9;font:14px/1.25 system-ui,sans-serif}div,scroller{display:flex;flex-direction:column;flex-shrink:0}span{display:block}scroller{display:block;overflow:auto;scrollbar-width:none}.strip{width:max-content}.horizontal{overflow-y:hidden}.vertical{overflow-x:hidden}.btn,.chip,.choice,.feature,.input,.silentSwitch{cursor:pointer;user-select:none}.btn:active,.chip:active,.feature:active{transform:scale(.97)}.mask{z-index:5}.body{overflow-wrap:anywhere}.desc{white-space:pre-wrap}
@@ -37,7 +37,7 @@ const speakerMutedImg='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJAAAACQCAY
         reflow(w,h){this.sw=w;this.sh=h;this.autoPortrait=h>w*1.2;this.applyLayout(this.layoutMode)}
     },
     mounted(){
-        this._jobs={};this.silentState='已关闭';this.ready=true;this.appliedFps=this.savedFps=this.fps=60;this.togglePersist();this.logSizeText='4.7 MB';this.reflow(innerWidth,innerHeight)
+        this._jobs={};this.startupScreen=false;this.startupPhase='done';this.silentState='已关闭';this.ready=true;this.appliedFps=this.savedFps=this.fps=60;this.togglePersist();this.logSizeText='4.7 MB';this.reflow(innerWidth,innerHeight)
         this.autoClass=detectModel('RK3562_Melon_V0');this.applyModel('auto')
         this.gpuMHz='600';this.cores=Array.from({length:4},(_,id)=>({id,ghz:'1.80'}));this.battery={capacity:84,temp:25,voltage:'4.36',current:-321}
         addEventListener('resize',()=>this.reflow(innerWidth,innerHeight));for(let i=0;i<5;i++)this.later('step'+i,()=>this.shown=i+1,50+i*52)

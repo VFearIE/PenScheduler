@@ -1,6 +1,6 @@
 # 正式 AMR 构建
 
-1.1.0 保留 56dz fpsctl 与已验收 Bridge，新增独立静态协助程序。构建不要求秘密注入。`src/pages/index/index.vue` 为生成文件，输入位于 `view/` 与 `tools/assemble.py`。
+1.1.6 保留 56dz fpsctl 与已验收 Bridge，并从源码构建独立协助、音频、深睡门控与笔头程序。构建不要求秘密注入。`src/pages/index/index.vue` 为生成文件，输入位于 `view/` 与 `tools/assemble.py`。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -15,7 +15,7 @@ sh build.sh
 
 使用 Linux、Node.js 22、Python 3.12、pnpm 10.12.4 和系统 C 编译工具。QuickJS 从官方 2020-07-05 源码构建，核对固定 SHA256，禁用 BIGNUM。UI 是 QuickJS 字节码首字节 01。原生库直接使用仓库内已验收的 glibc AArch64 依赖，不重新编译或替换。
 
-最终安装包为 `8001910000000099.1.1.0.amr`，下划线文件仅为 CLI 中间包。打包核对四个字节码、两原生库、独立静态 assist-device 和公开 CA，重新生成并回读八项 manifest cert。默认辅助暂存 `.build/assist`，可用 `ASSIST_STAGE` 覆盖，不依赖维护者私有路径。
+最终安装包为 `8001910000000099.1.1.6.amr`，下划线文件仅为 CLI 中间包。打包核对五份页面/应用字节码、四个原生库及八项辅助资源，重新生成并回读十七项 manifest cert。默认辅助暂存 `.build/assist`，可用 `ASSIST_STAGE` 覆盖，不依赖维护者私有路径。每次正式成包必须确认CLI成功重新编译，不能复用上次的下划线中间包。
 
 ## CI 与 Release
 

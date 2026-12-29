@@ -18,6 +18,7 @@ button{background:#eef0f6;color:#1a1b20;cursor:pointer;border:0;padding:10px 20p
 .tag{border-radius:16px;padding:1px 8px;font-size:12px;background:#eef0f6}
 .good{color:#2e7d32;background:#e8f5e9} .bad{color:#c62828;background:#ffebee}
 .groupItem strong{font-size:16px}.groupItem{padding:15px;transition:background .15s,box-shadow .15s}.groupItem:hover{background:#edf3ff;box-shadow:0 3px 12px #315da812}#logNav{padding:9px 0}#logSentinel{height:2px}#loadMore{width:100%;margin-top:8px}
+.userNote{display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px;font-size:13px;line-height:1.6;color:#343743}.userNote.empty{color:#626570}
 pre{background:#1e1e28;color:#d4d4d4;padding:14px;border-radius:10px;overflow:auto;font-size:11px;max-height:60vh;margin-top:10px}
 @media(max-height:560px){body,section{padding:8px}section{margin:6px 0}textarea{min-height:50px}}
 @media(min-width:1400px){body{max-width:1060px}}
@@ -51,6 +52,7 @@ pre{background:#1e1e28;color:#d4d4d4;padding:14px;border-radius:10px;overflow:au
   </section>
   <section hidden id="detail">
     <div class="row"><h2>日志详情</h2><button id="close">关闭</button></div>
+    <div id="evidenceDetail"></div>
     <pre id="raw"></pre>
   </section>
   <button id="exit">退出登录</button>
@@ -84,6 +86,7 @@ async function api(path, data) {
 function closeDetail() {
   detailVersion++;
   $('raw').textContent = '';
+  $('evidenceDetail').textContent = '';
   $('detail').hidden = true;
 }
 function reset(message) {
@@ -156,8 +159,14 @@ function card(row) {
   const metrics = node('span', 'row');
   metrics.append(node('span', 'tag', '设置 ' + fps), node('span', 'tag', '实测倍率 ' + ratio),
                  node('span', 'tag ' + (row.probe_effective === true ? 'good' : row.probe_effective === false ? 'bad' : ''), effective));
+  if(row.evidence_schema){
+    const label=typeof row.evidence_bytes==='number'?(row.evidence_bytes<1048576?Math.ceil(row.evidence_bytes/1024)+' KB':(row.evidence_bytes/1048576).toFixed(2)+' MB'):'';
+    metrics.append(node('span','tag','增强证据 '+label));
+    if(typeof row.evidence_sections_ok==='number'&&typeof row.evidence_sections==='number')metrics.append(node('span','tag','覆盖 '+row.evidence_sections_ok+'/'+row.evidence_sections));
+  }
+  const note = typeof row.user_note === 'string' ? row.user_note.trim() : '';
   item.append(head, metrics, node('small', '', `${row.received_at || ''}  v${row.app_version || '?'}  ${board}`),
-              node('small', 'row', '#' + row.id));
+              node('small', 'row', '#' + row.id),node('span', 'userNote' + (note ? '' : ' empty'), note || '用户没有补充信息'));
   item.onclick = () => detail(row.id);
   return item;
 }
@@ -198,7 +207,11 @@ async function detail(id) {
   $('detail').scrollIntoView({block:'nearest'});
   try {
     const data = await api('/admin/api/log/' + encodeURIComponent(id));
-    if (version === detailVersion) $('raw').textContent = JSON.stringify(data, null, 2);
+    if (version === detailVersion) {
+      const viewer=typeof window!=='undefined'&&window.PenLogEvidence;
+      $('raw').textContent=JSON.stringify(viewer?viewer.summary(data):data,null,2);
+      if(viewer)viewer.render($('evidenceDetail'),data,id);
+    }
   } catch (error) {
     if (version === detailVersion) $('raw').textContent = error.message;
   }
@@ -206,5 +219,6 @@ async function detail(id) {
 $('refresh').onclick = logs;
 $('close').onclick = closeDetail;
 </script>
+<script src="/admin/evidence-ui.js"></script>
 <script src="/admin/ssh-ui.js"></script>
 </html>

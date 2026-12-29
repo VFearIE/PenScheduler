@@ -264,7 +264,13 @@ class LocalTLSRoundtrip(unittest.TestCase):
             # App/controller process is already gone; detached daemon survives independently.
             self.assertTrue(self.command('status',folder).startswith('PSA1'))
             for item in folder.iterdir():
-                self.assertEqual(stat.S_IMODE(item.stat().st_mode),0o600)
+                try:
+                    mode = item.stat().st_mode
+                except FileNotFoundError:
+                    # The live daemon atomically renames its private *.new files.
+                    self.assertTrue(item.name.endswith('.new'))
+                    continue
+                self.assertEqual(stat.S_IMODE(mode),0o600)
             pid_text=(folder/'pid').read_text();pid,start=map(int,pid_text.split())
             # Wrong start-time metadata must not signal a live daemon.
             (folder/'pid').write_text(f'{pid} {start+1}\n')

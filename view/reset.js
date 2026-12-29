@@ -1,4 +1,4 @@
-const RESET_OWNED_FILES=['pen_tip_mode','pen-tip-boot.sh','target_fps','extreme_mode','silent_mode','sleep_mode','sleep_key_verified','awake-boot.sh','gpu_session','hold.status','smooth.state','resume.pending','resume.ok','cfg.json','gpu.baseline','boot.sh','boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh','smooth.sh.disabled','smooth.disabled']
+const RESET_OWNED_FILES=['touch_gain_mode','touch_gain_factor','touch.resume','touch-boot.sh','touch.pending','touch-boot.lock','pen_tip_mode','pen-tip-boot.sh','target_fps','extreme_mode','silent_mode','sleep_mode','sleep_key_verified','awake-boot.sh','gpu_session','hold.status','smooth.state','resume.pending','resume.ok','cfg.json','gpu.baseline','boot.sh','boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh','smooth.sh.disabled','smooth.disabled']
 async function resetStopHelpers(dir){
     for(const name of ['boot','smooth']){
         const text=await load(dir,name+'.sh')
@@ -64,9 +64,11 @@ async function resetAwake(dir){
     const present=await sh('if [ -f '+dir+'/assets/awake-helper ]; then echo PRESENT; else echo ABSENT; fi')
     if(present==='ABSENT'){
         const residue=await sh('if [ -e '+dir+'/power/user.intent ] || [ -e '+dir+'/power/assist.lease ] || [ -e '+dir+'/power/service.status ]; then echo RESIDUE; else echo EMPTY; fi')
-        return !selected&&residue==='EMPTY'
-    }
-    if(present!=='PRESENT')return false
+        if(!selected&&residue==='EMPTY')return true
+        // A prior cleanup may have removed the executable before finalizing the marker.
+        // Restore it from our installed slot and verify native reset; never delete residue blindly.
+        if(typeof prepareAwake!=='function'||!await prepareAwake(dir,true))return false
+    }else if(present!=='PRESENT')return false
     const result=await awakeRun(dir,'reset')
     if(!result.ok||result.user||result.assist||result.protected)return false
     const state=await awakeRun(dir,'status')
@@ -78,7 +80,7 @@ async function resetHooks(dir){
     for(const hook of HOOKS){
         const present=await sh('if [ -e '+quote(hook)+' ] || [ -L '+quote(hook)+' ]; then echo YES; else echo NO; fi')
         if(present==='NO')continue
-        if(present!=='YES'||!await editHook(hook,dir,false,true)||!await editHook(hook,dir,false,true,'awake')||!await editHook(hook,dir,false,true,'penTip'))return false
+        if(present!=='YES'||!await editHook(hook,dir,false,true)||!await editHook(hook,dir,false,true,'awake')||!await editHook(hook,dir,false,true,'penTip')||!await editHook(hook,dir,false,true,'touchGain'))return false
     }
     return true
 }
@@ -103,7 +105,14 @@ fi
 if [ -s "$d/power.lease" ]; then exit 1; fi
 echo CLEAN`)==='CLEAN'
 }
+async function resetInternalDebug(dir){
+    const d=dir+'/internal-debug'
+    const raw=await sh('D='+quote(d)+'; [ ! -L "$D" ] || exit 1; if [ ! -d "$D" ]; then echo ABSENT; exit;fi; [ ! -L "$D/internal-debug-device" ] || exit 1; if [ -x "$D/internal-debug-device" ]; then "$D/internal-debug-device" cancel "$D";elif [ ! -e "$D/controller.state" ];then echo ABSENT;fi')
+    if(raw==='ABSENT')return true
+    try{return JSON.parse(raw).state==='stopped'}catch(_){return false}
+}
 async function resetAssist(dir){
+    if(!await resetInternalDebug(dir))return false
     const exists=await sh('if [ -e '+dir+'/assist/psassist ]; then echo YES; else echo NO; fi')
     if(exists==='NO')return await resetAssistResidue(dir)
     if(exists!=='YES')return false
@@ -164,11 +173,27 @@ fi
 echo CLEAN`)==='CLEAN'
 }
 async function completeReset(page){
+    const dir=page.dir
+    if(typeof _awakeResetting==='undefined')return completeResetWork(page)
+    if(_awakeResetting.has(dir))return {ok:false,step:'还原正在进行',done:[]}
+    _awakeResetting.add(dir)
+    page.resetBlocked=true;page._sleepVersion=(page._sleepVersion||0)+1;page._silentRead=(page._silentRead||0)+1;page._penTipRead=(page._penTipRead||0)+1
+    try{
+        const preparing=_awakePreparing.get(dir)
+        if(preparing)try{await preparing}catch(_){}
+        if(typeof _speakerPreparing!=='undefined'&&_speakerPreparing.has(dir))try{await _speakerPreparing.get(dir)}catch(_){}
+        if(typeof _penTipPreparing!=='undefined'&&_penTipPreparing.has(dir))try{await _penTipPreparing.get(dir)}catch(_){}
+        return await completeResetWork(page,true)
+    }finally{_awakeResetting.delete(dir)}
+}
+async function completeResetWork(page,invalidated=false){
     const dir=page.dir,done=[]
     if(!dir)return {ok:false,step:'存储目录不可用',done}
     page.resetBlocked=true
+    if(!invalidated){page._sleepVersion=(page._sleepVersion||0)+1;page._silentRead=(page._silentRead||0)+1;page._penTipRead=(page._penTipRead||0)+1}
     if(!await save(dir,'reset.pending','1'))return {ok:false,step:'无法写入停用标记',done}
     const step=async(name,fn)=>{page.resetStep=name;page.message='正在'+name+'…';page.stage=Math.min(92,8+done.length*11)+'%';let ok=false;try{ok=await fn()}catch(_){ok=false}if(ok)done.push(name);return ok}
+    if(typeof disableTouchGain==='function'&&!disableTouchGain())return {ok:false,step:'关闭滑动增强',done}
     if(!await step('停止后台保持',async()=>{const r=await resetStopHelpers(dir);page._resetReason=r.reason;return r.ok}))return {ok:false,step:page._resetReason||page.resetStep,done}
     if(!await step('核实 GPU 恢复',()=>resetGpuReceipt(dir)))return {ok:false,step:page.resetStep,done}
     if(!await step('移除开机入口',()=>resetHooks(dir)))return {ok:false,step:page.resetStep,done}
@@ -181,11 +206,15 @@ async function completeReset(page){
         if(!hasTarget&&nativeSafety().blocked)return true
         // Old releases used the stock 30 FPS baseline; unknown native layouts are never probed.
         if(nativeSafety().blocked)return !hasTarget
+        if(!['A','B','C'].includes(cls))return false
         return setLevel(30,cls)
     }))return {ok:false,step:page.resetStep,done}
     if(!await step('清理本应用辅助资源',()=>resetCleanup(dir)))return {ok:false,step:page.resetStep,done}
     if(!await sh('cd '+dir+' && [ ! -L reset.pending ] && rm -f reset.pending && echo DONE').then(x=>x==='DONE'))return {ok:false,step:'移除停用标记',done}
-    page.resetBlocked=false;page.persistent=false;page.hasHook=false;page.extreme=false;page.sleepEnabled=false;page.sleepState='已关闭';page.silent=false;page.silentState='已关闭';page.fps=30;page.savedFps=0;page.appliedFps=30
+    page.sleepNativeStatus=null;page.sleepCompatibility=null;page._awakeCompatibilityChecked=false;page._sleepCompatibilityTransient=false
+    page._awakeMigrationChecked=false;page._awakeBootUpdated=false;page._sleepNextRead=0;page._sleepNeedsRead=true
+    page.sleepAvailable=false;page.penTipAvailable=false;page.silentAvailable=false
+    page.touchGainEnabled=false;page.touchGainFactor=2.9;page.touchGainState='已关闭';page.resetBlocked=false;page.persistent=false;page.hasHook=false;page.extreme=false;page.sleepEnabled=false;page.sleepState='已关闭';page.penTipEnabled=false;page.penTipState='已关闭';page.silent=false;page.silentState='已关闭';page.fps=30;page.savedFps=0;page.appliedFps=30
     page.persistState='已关闭';page.persistNote='系统调整已解除，可安全停用或卸载APP'
     return {ok:true,done}
 }
@@ -201,14 +230,53 @@ async function resetPenTip(dir){
 
 async function resetPowerKey(dir){
     if(!dir)return false
+    // Retired in 1.1.5. A terminal receipt must not require its removed binary.
     return await sh(`cd ${quote(dir)} || exit 1
 [ ! -L power-key-check ] || exit 1
-if [ ! -d power-key-check ]; then echo CLEAN; exit 0; fi
-if [ -f power-key-check/state ]; then
-    [ ! -L power-key-check/state ] && [ ! -L assets/power-key-check ] && [ -x assets/power-key-check ] || exit 1
-    read -r sig token rest < power-key-check/state || exit 1
-    [ "$sig" = PK1 ] || exit 1
-    ./assets/power-key-check cancel "$PWD/power-key-check" "$token" >/dev/null || exit 1
+if [ ! -e power-key-check ]; then echo CLEAN; exit 0; fi
+[ -d power-key-check ] || exit 1
+cd power-key-check || exit 1
+for f in state lock; do [ ! -L "$f" ] && [ ! -d "$f" ] || exit 1; done
+exec 8>lock || exit 1
+flock -n 8 || exit 1
+if [ -f state ]; then
+    read -r signature token nonce receipt_boot owner owner_start watcher watcher_start born tick state reason extra < state || exit 1
+    [ "$signature" = PK1 ] && [ -z "$extra" ] || exit 1
+    case "$token:$nonce" in *[!0-9a-f:]*|:*|*:) exit 1;; esac
+    [ "${'$'}{#token}" = 32 ] && [ "${'$'}{#nonce}" = 32 ] || exit 1
+    case "$receipt_boot" in ????????-????-????-????-????????????) ;; *) exit 1;; esac
+    case "$owner:$owner_start:$watcher:$watcher_start:$born:$tick" in *[!0-9:]*|:*|*:) exit 1;; esac
+    [ "$owner" -gt 1 ] && [ "$watcher" -gt 1 ] && [ "$owner_start" -gt 0 ] && [ "$watcher_start" -gt 0 ] || exit 1
+    case "$state" in listening|passed|canceled|expired|stale|failed) ;; *) exit 1;; esac
+    current_boot=$(cat /proc/sys/kernel/random/boot_id) || exit 1
+    if [ "$receipt_boot" = "$current_boot" ]; then
+        # Match starttime, not a potentially reused PID. Never signal an unknown process.
+        if [ -r "/proc/$watcher/stat" ]; then
+            statline=$(cat "/proc/$watcher/stat") || exit 1
+            fields=${'$'}{statline##*) }
+            set -- $fields
+            [ "$#" -ge 20 ] || exit 1
+            shift 19
+            [ "$1" != "$watcher_start" ] || exit 1
+        fi
+    fi
+    rm -f state || exit 1
 fi
 echo CLEAN`)==='CLEAN'
+}
+
+async function recoverPendingReset(page){
+    if(!page.dir||page._resetRunning)return false
+    const marker=await sh('if [ -e '+quote(page.dir+'/reset.pending')+' ] || [ -L '+quote(page.dir+'/reset.pending')+' ]; then echo RESET_PENDING; else echo RESET_CLEAR; fi')
+    if(marker!=='RESET_PENDING')return marker==='RESET_CLEAR'
+    page.resetBlocked=true
+    // One automatic resume per page lifetime. A real failure stays retryable via Reset.
+    if(page._resetRecoveryAttempted)return false
+    page._resetRecoveryAttempted=true;page._resetRunning=true
+    let result
+    try{result=await completeReset(page)}catch(_){result={ok:false,step:page.resetStep||'核验还原状态'}}
+    finally{page._resetRunning=false}
+    page.resetStep=result.ok?'':result.step
+    if(!result.ok)page.persistNote='还原尚未完成：'+result.step+'，可从全部还原重试'
+    return result.ok
 }

@@ -120,7 +120,7 @@
             this._restore=restore
             const change=async f=>{
                 if(!live()) return null
-                changed=true; this.stage=f===10?'28%':'64%'
+                changed=true; this.stage=this.busy==='upload'?(f===10?'81%':'84%'):(f===10?'28%':'64%')
                 pending=setLevel(f,modelClass(this))
                 const ok=await pending
                 return live()?ok:null
@@ -128,8 +128,8 @@
             const drive=start=>{
                 this.stopDrive()
                 if(start && live()){
+                    // The child owns its 16ms timer; parent render stays idle.
                     this.driveOn=true
-                    this._drive=setInterval(()=>{this.driveFlip=!this.driveFlip},16)
                 }
                 return ()=>this.stopDrive()
             }
@@ -147,7 +147,7 @@
                     sample=await probeFps(sh,change,drive)
                 }
             } finally {
-                this.stopDrive();this.stage='90%'
+                this.stopDrive();this.stage=this.busy==='upload'?'86%':'90%'
                 clearTimeout(limit)
                 const recovered=restore()
                 if(deadline && changed){
@@ -183,7 +183,7 @@
             const tip=action==='extreme' && this._p5 && modelClass(this)==='C' ? 'P5 普通 60 档已用 600 MHz。开启后其他档位也会优先保持 GPU 高频，让滚动和切页更流畅。帧率上限仍按所选档位。耗电和发热会增加，息屏或过热时降频。开机恢复由总开关控制。' : CONFIRM[action][1]
             this.action=action;this.show('confirm',CONFIRM[action][0],tip)
             if(action==='reset'){
-                this.resetLeft=15;this._resetDue=Date.now()+15000
+                this.resetLeft=10;this._resetDue=Date.now()+10000
                 const tick=()=>{if(this.modal!=='confirm'||this.action!=='reset'||!this.visible||this.dead)return;this.resetLeft=Math.max(0,Math.ceil((this._resetDue-Date.now())/1000));if(this.resetLeft)this.later('resetTimer',tick,100)}
                 this.later('resetTimer',tick,100)
             }
@@ -201,7 +201,11 @@
                 let result
                 try{result=await completeReset(this)}catch(_){result={ok:false,step:this.resetStep||'解除系统调整'}}finally{this._resetRunning=false}
                 if(this.dead||!this.visible)return
-                if(result.ok){this._resetAuthorized=false;this.info('全部还原完成','笔上调度的系统调整已解除，APP仍保留。现在可以停用或卸载APP。')}
+                if(result.ok){
+                    if(this.dir&&typeof readSleepState==='function')try{await readSleepState(this,{passive:true})}catch(_){this._sleepNeedsRead=true}
+                    if(this.dead||!this.visible)return
+                    this._resetAuthorized=false;this.info('全部还原完成','笔上调度的系统调整已解除，APP仍保留。现在可以停用或卸载APP。')
+                }
                 else this.show('resetFailed','全部还原未完成','未完成：'+result.step+'。尚不能确认系统调整已全部解除，请保留APP并重试；勿先卸载。')
             })
         },
@@ -211,14 +215,7 @@
             const action=this.action;this.dismiss()
             if(action==='reset'){this._resetAuthorized=true;return this.executeReset()}
             return this.run(action,async()=>{
-                if(action==='extreme'){await this.updateExtreme(true)}else if(action==='clean'){
-                    const before=await logKB()
-                    const ok=before!==null && await sh(LOG_FILES+'rm -f "$f" || exit 1; done; echo DONE')==='DONE'
-                    const after=await logKB()
-                    this.logSizeText=after===null?'–':sizeText(after)
-                    if(ok && after!==null) this.info('日志已清理','本次释放约 '+sizeText(Math.max(0,before-after)))
-                    else this.info('清理未完成','请检查日志目录和文件状态。')
-                } else if(action==='softReboot'){
+                if(action==='extreme'){await this.updateExtreme(true)} else if(action==='softReboot'){
                     const result=await reloadDesktop()
                     if(!result)this.info('桌面重载未确认','未能核实唯一桌面进程，请刷新后重试。')
                 } else if(action==='reboot') await sh('sync; (sleep 1; reboot) >/dev/null 2>&1 &')

@@ -8,11 +8,12 @@ import json
 
 ROOT = Path(__file__).resolve().parents[1]
 # These complete, ordered DT compatible lists are the approved identities.
-# Keep existing X7=0 and P5=1 indexes unchanged.
+# Keep existing X7=0, P5=1 and longlife=2 indexes unchanged.
 PROFILE_SPECS = (
     ('x', 'RK3562_Y02_V0', ('rockchip,rk3562-y02-v10', 'rockchip,rk3562'), 'baseline/x'),
     ('p', 'Almond_V0', ('rockchip,rk3566-almond-v2', 'rockchip,rk3566'), 'baseline/p'),
     ('longlife', 'RK3562_Y02-1_V0', ('rockchip,rk3562-y02-1-v10', 'rockchip,rk3562'), 'longlife'),
+    ('space_one', 'RK3562_Y03_V0', ('rockchip,rk3562-y03-v10', 'rockchip,rk3562'), 'space-one'),
 )
 FILES = (('sleep', '__usr__bin__system_sleep_wakeup'),
          ('config', '__etc__input-event-daemon.conf'),

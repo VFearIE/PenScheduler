@@ -9,6 +9,8 @@
           <div class="statusIconWrap statusIconWrapFirst" :style="headerStatusIconStyle"><image class="statusIcon" :src="silent ? statusSpeakerOn : statusSpeakerOff"></image><div v-if="silent" class="statusIconSlash"></div></div>
           <div class="statusIconWrap" :style="headerStatusIconStyle"><image class="statusIcon" :src="sleepEnabled ? statusSleepOn : statusSleepOff"></image><div v-if="sleepEnabled" class="statusIconSlash"></div></div>
           <div class="statusIconWrap" :style="headerStatusIconStyle"><image class="statusIcon" :src="penTipEnabled ? statusTipOn : statusTipOff"></image></div>
+          <div v-if="enhancementFeatureCount > 3" class="statusIconWrap" :style="headerStatusIconStyle"><image class="statusIcon" :src="touchGainEnabled ? statusTouchOn : statusTouchOff"></image></div>
+          <text v-if="enhancementFeatureCount > 3" class="statusTouchText">{{ touchGainFactorText }}</text>
         </div>
         <div class="headerFps" :style="headerFpsStyle"><text class="headerFpsText">{{ selectedFps || fps }}FPS</text></div>
         <div class="headerDivider"></div>
@@ -20,13 +22,13 @@
   <scroller class="rail" :style="railStyle" :scroll-direction="isPortraitV ? 'vertical' : 'horizontal'" :scrollable="!modal" show-scrollbar="false">
     <div class="strip" :style="stripStyle">
       <div class="card" :style="cardStyle(0)">
-        <div class="between"><text class="caption">工具</text><text class="small">旧日志 {{ logSizeText }}</text></div>
+        <div class="between"><text class="caption">工具</text></div>
         <div class="between">
           <div class="btn half picker" @click="chooseLayout"><text class="label">屏幕方向</text><text class="pickerValue">{{ layoutLabel }}</text></div>
           <div class="btn half picker" @click="chooseModel"><text class="label">机型选择</text><text class="pickerValue">{{ modelTitle }}</text></div>
         </div>
         <div class="between">
-          <div class="btn cleanBtn" :style="tapSize" @click="askConfirm('clean')"><text class="toolLabel">清理日志</text></div>
+          <div class="btn touchGainSettingsBtn" :style="tapSize" @click="openTouchGainSettings"><text class="touchGainToolText">触控灵敏度</text></div>
           <div class="btn uploadBtn" :style="tapSize" :class="busy === 'upload' ? 'press' : ''" @click="doUploadLog"><text class="toolLabel">上传运行日志</text></div>
           <div class="btn annBtn" :class="annLoading ? 'press' : ''" :style="tapSize" @click="announcement(false)"><text class="toolLabel">公告</text></div>
         </div>
@@ -78,6 +80,15 @@
               <text class="sleepSwitchText" :class="penTipEnabled ? 'sleepSwitchTextOn' : ''">{{ busy === 'penTip' ? '处理中' : penTipEnabled ? '启用' : penTipAvailable ? '关闭' : '待确认' }}</text>
             </div>
             <text class="silentInfoLink" @click="enhancementExpanded && showPenTipInfo(false)">ⓘ 智能笔头？</text>
+          </div>
+          <div v-if="enhancementFeatureCount > 3" class="card hero sleepCard enhancementFeature" :style="enhancementFeatureStyle(3)">
+            <text class="caption sky">触控增强</text>
+            <div class="silentVisual" :style="silentIconStyle"><image class="speakerImage" :src="touchGainEnabled ? touchGainOn : touchGainOff"></image></div>
+            <div class="sleepSwitch" :class="touchGainEnabled ? 'sleepSwitchOn' : ''" @click="enhancementExpanded && toggleTouchGain()">
+              <div class="sleepSwitchKnob" :class="touchGainEnabled ? 'sleepSwitchKnobOn' : ''"></div>
+              <text class="sleepSwitchText" :class="touchGainEnabled ? 'sleepSwitchTextOn' : ''">{{ busy === 'touchGain' ? '处理中' : touchGainEnabled ? '启用' : '关闭' }}</text>
+            </div>
+            <text class="silentInfoLink" @click="enhancementExpanded && showTouchGainInfo()">ⓘ 触控增强？</text>
           </div>
         </div>
       </div>
@@ -144,7 +155,7 @@
             <div class="aboutMeta" :style="aboutStyle('aboutMeta')">
                 <div class="metaItem" :style="aboutStyle('metaItem')">
                     <text class="metaLabel">作者</text>
-                    <text class="metaValue" :style="aboutStyle('metaValue')">VFearlE</text>
+                    <text class="metaValue" :style="aboutStyle('metaValue')">VFearIE</text>
                 </div>
                 <div class="metaItem" :style="aboutStyle('metaItem')">
                     <text class="metaLabel">发行日期</text>
@@ -178,6 +189,7 @@
           <div v-if="assistConnected || assistPending" class="btn assistButton rose" :class="assistCompact ? 'assistButtonCompact' : ''" :style="assistButtonStyle" @click="cancelAssist"><text class="label red">取消连接</text></div>
         </div>
         <text v-if="assistFeedback" class="assistFeedback">{{ assistFeedback }}</text>
+        <div class="btn assistButton primary" :class="assistCompact ? 'assistButtonCompact' : ''" :style="assistButtonStyle" @click="openInternalDebug"><text class="white">开发者内部调试</text></div>
       </div>
     </div>
     </div>
@@ -229,20 +241,38 @@
       </div>
     </div>
   </div>
-  <div class="mask" :style="pageStyle" v-if="modal && modal !== 'motion' && modal !== 'scene' && modal !== 'assist'" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
+  <scroller v-if="modal === 'internalDebug'" scroll-direction="vertical" show-scrollbar="true" class="assistRoot" :style="pageStyle">
+    <div class="assistScrollContent"><div class="assistHead" :style="assistHeaderStyle"><div class="motionBack" @click="closeInternalDebug"><text class="motionArrow">&lt;</text></div><text class="motionTitle">开发者内部调试</text></div>
+    <div class="assistBody" :style="assistBodyStyle"><div class="assistDetails" :style="assistDetailStyle"><text class="assistStatus">{{ internalBusy ? '正在处理，请稍候…' : internalStatus }}</text><text v-if="internalActive" class="touchGainSubtitle">{{ internalEndpoint }}</text><text v-if="internalActive" class="note">会话已开启，退出应用不会结束；请在使用后主动结束内部调试。</text><text class="note">仅限开发者白名单设备与同一内网。使用已授权的开发者身份连接，可随时结束。</text></div>
+    <div class="assistControl" :style="assistControlStyle"><div v-if="!internalActive && !internalStopping" class="btn primary" :style="assistButtonStyle" @click="startInternalDebug"><text class="white">开启内部调试</text></div><div v-if="internalActive || internalStopping" class="btn rose" :style="assistButtonStyle" @click="stopInternalDebug"><text class="label red">结束内部调试</text></div></div></div></div>
+  </scroller>
+  <div class="mask" :style="pageStyle" v-if="!startupScreen && modal && modal !== 'motion' && modal !== 'scene' && modal !== 'assist' && modal !== 'internalDebug'" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
     <div class="sheet" :style="sheetStyle" :class="entered ? 'entered' : ''">
       <div v-if="modal === 'result'" class="verdict" :class="checkState === 'yes' ? 'verdictYes' : (checkState === 'no' ? 'verdictNo' : 'verdictUnknown')">
         <text class="verdictText" :style="{fontSize: sw < 280 ? '19px' : '23px'}">{{ title }}</text>
       </div>
       <div v-if="modal !== 'result'" class="between"><text class="title">{{ title }}</text><text v-if="modal === 'ann'" class="badge" :class="annIsNew ? 'green' : ''">{{ annIsNew ? '有更新' : '已阅读' }}</text></div>
-      <scroller class="body" :style="bodyStyle" scroll-direction="vertical" show-scrollbar="true">
+      <scroller class="body" :style="modal === 'touchGainSettings' ? {height:Math.min(260,Math.max(56,sh-125))+'px'} : bodyStyle" scroll-direction="vertical" show-scrollbar="true">
         <div v-if="modal === 'rebootChoice'">
           <div class="choice" :style="rebootOptionStyle" :class="rebootChoice === 'softReboot' ? 'currentChoice' : ''" @click="pickReboot('softReboot')"><text class="rebootOptionTitle">重载桌面</text><text class="rebootOptionNote">重载词典笔桌面，不整机重启</text></div>
           <div class="choice" :style="rebootOptionStyle" :class="rebootChoice === 'reboot' ? 'currentChoice' : ''" @click="pickReboot('reboot')"><text class="rebootOptionTitle">直接重启</text><text class="rebootOptionNote">直接整机重启词典笔</text></div>
         </div>
         <div v-if="modal === 'silentInfo'"><text class="desc">{{ silentDescription }}</text><text class="silentWarning">{{ silentWarning }}</text></div>
         <div v-if="modal === 'sleepInfo'"><text class="desc">{{ sleepDescription }}</text><text class="silentWarning" :style="sleepWarningStyle">{{ sleepWarning }}</text></div>
-        <div v-if="modal === 'penTipInfo'"><text class="desc">息屏时自动禁用笔头压感，避免口袋误触跳转查词并中断音乐播放；亮屏后自动恢复，亮屏查词不受影响。启用后自动保存并在开机后恢复。</text></div>
+        <div v-if="modal === 'touchGainSettings'" class="touchGainSettingsBody">
+          <text class="touchGainSubtitle">0.1～10.0 倍 · 步进0.1 · 推荐2.9倍</text>
+          <text class="touchGainValue">{{ (touchGainDraftTenths/10).toFixed(1) }}x</text>
+          <seekbar class="touchGainSlider" :value="touchGainDraftTenths" min="1" max="100" step="1" @changing="onTouchGainSlider" @change="onTouchGainSlider"></seekbar>
+          <div class="between touchGainSliderLimits"><text class="small">0.1x</text><text class="small">10.0x</text></div>
+          <div class="between touchGainSettingActions">
+            <div class="btn half touchGainAction" @click="openTouchGainFactorIME"><text class="touchGainActionLabel">精确输入倍率</text></div>
+            <div class="btn half touchGainAction neutral" @click="setTouchGainRecommended"><text class="touchGainActionLabel">恢复推荐 2.9x</text></div>
+          </div>
+          <text v-if="touchGainFactorError" class="touchGainError">{{ touchGainFactorError }}</text>
+          <text class="touchGainExplanation">只调整松手后的惯性距离，不改变点击位置或帧率。</text>
+          <text v-if="!touchGainAvailable" class="touchGainCapability">暂不支持多机型适配</text>
+        </div>
+        <div v-if="modal === 'penTipInfo'"><text class="desc">息屏时自动禁用笔头压感，避免口袋误触跳转查词并中断音乐播放；亮屏后自动恢复，亮屏查词不受影响。需要临时使用时，在息屏拦截生效期间，两秒内连续完整按下并松开笔头三次，即可亮屏并临时恢复笔头正常使用；再次息屏后恢复拦截。启用选择永久保存，开机遵循总开关恢复。</text></div>
         <div v-if="modal === 'modelRisk'">
           <text class="riskPair">自动识别：{{ autoClass === '未知' ? '未知' : autoClass+' 类' }}　手动选择：{{ pendingModel }} 类</text>
           <text class="desc">{{ message }}</text>
@@ -272,12 +302,16 @@
           </div>
         </div>
         <div v-if="modal === 'ann'"><text class="small">{{ annLoading ? '正在刷新…' : annTime }}</text><text class="desc">{{ annText || '暂无公告' }}</text><text v-if="annError" class="note red">{{ annError }}</text></div>
-        <div v-if="modal === 'note'"><text class="note">发送机型、固件、渲染引擎、系统状态和帧率诊断。请勿填写个人信息。</text><div class="input" @click="openSupplementIME"><text class="label">{{ suppText || '点击补充说明（选填）' }}</text></div><text class="small">{{ suppText.length }} / 200  {{ imeHint }}</text></div>
+        <div v-if="modal === 'note'"><text class="uploadExplanation">发送机型、固件、原厂技术脚本、音频与输入状态及诊断证据。不会采集IMEI、SN、序列号等个人敏感信息。</text><text class="uploadExplanation uploadExplanationNext">可以补充问题的现象、出现问题的场景、设备的型号、联系方式等。</text><text v-if="message" class="small">{{ message }}</text><div class="input" @click="openSupplementIME"><text class="label">{{ suppText || '点击补充说明（选填）' }}</text></div><text class="small">{{ suppText.length }} / 200  {{ imeHint }}</text></div>
         <div v-if="modal === 'result'"><text class="desc">{{ message }}</text><text class="detail">10 档负载  {{ t10 }}     60 档负载  {{ t60 }}</text><text class="detail">负载比  {{ ratio }}    判定阈值  1.75x</text></div>
-        <text v-if="modal === 'confirm' || modal === 'info' || modal === 'unsupported' || modal === 'resetFailed' || modal === 'wait'" class="desc">{{ message }}</text>
+        <text v-if="modal === 'confirm' || modal === 'info' || modal === 'unsupported' || modal === 'resetFailed' || modal === 'startupFailed' || modal === 'touchGainInfo' || modal === 'wait'" class="desc">{{ message }}</text>
         <text v-if="modal === 'confirm' && action === 'softReboot'" class="reloadWarning">{{ desktopReloadWarning }}</text>
+        <text v-if="modal === 'wait' && busy === 'upload'" class="small">正在进行 · {{ stage }}</text>
         <div v-if="modal === 'wait'" class="progress"><div class="progressBar" :style="{width: stage}"></div></div>
       </scroller>
+      <div v-if="modal === 'touchGainSettings'" class="between"><div class="btn half touchGainAction" @click="dismiss"><text class="label">取消</text></div><div class="btn half primary touchGainAction" @click="applyTouchGainSettings"><text class="white">保存应用</text></div></div>
+      <div v-if="modal === 'touchGainInfo'" class="btn primary" :class="touchGainInfoLeft ? 'silentWaiting' : ''" @click="closeTouchGainInfo"><text class="white">{{ touchGainInfoLeft ? '我已了解（'+touchGainInfoLeft+'s）' : '我已了解' }}</text></div>
+      <div v-if="modal === 'startupFailed'"><div class="between"><div class="btn half" @click="dismiss"><text class="label">关闭提示</text></div><div class="btn half primary" @click="retryStartupReading"><text class="white">重新读取</text></div></div><div class="btn" style="margin-top:6px" @click="openStartupReset"><text class="label">全部还原指引</text></div></div>
       <div v-if="modal === 'silentInfo'" class="btn primary" :class="silentInfoLeft ? 'silentWaiting' : ''" @click="closeSilentInfo"><text class="white">{{ silentInfoLeft ? '我已了解（'+silentInfoLeft+'s）' : '我已了解' }}</text></div>
       <div v-if="modal === 'sleepInfo'" class="btn primary" :class="sleepInfoLeft ? 'silentWaiting' : ''" @click="closeSleepInfo"><text class="white">{{ sleepInfoLeft ? '我已知晓（'+sleepInfoLeft+'s）' : '我已知晓' }}</text></div>
       <div v-if="modal === 'penTipInfo'" class="btn primary" :class="penTipInfoLeft ? 'silentWaiting' : ''" @click="closePenTipInfo"><text class="white">{{ penTipInfoLeft ? '我已知晓（'+penTipInfoLeft+'s）' : '我已知晓' }}</text></div>
@@ -301,7 +335,21 @@
       <div v-if="modal === 'info' || (modal === 'result' && checkState !== 'no')" class="btn primary" @click="dismiss"><text class="white">确定</text></div>
     </div>
     <!-- 采样专用，必须位于遮罩可见层，不能随装饰动画关闭 -->
-    <div v-if="driveOn" class="driveDot" :class="driveFlip ? 'driveA' : 'driveB'"></div>
+    <probe-driver v-if="driveOn"></probe-driver>
+  </div>
+  <div v-if="startupScreen" class="startupShield" :style="pageStyle" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
+    <div class="startupScreen" :style="startupScreenStyle">
+    <text class="startupVersion" :style="startupVersionStyle">{{ startupVersion }}</text>
+    <div class="startupBody" :style="startupBodyStyle">
+      <image class="startupLogo" :style="startupLogoStyle" :src="aboutIcon"></image>
+      <div class="startupMain" :style="startupMainStyle">
+        <div class="startupLine" :style="startupTitleStyle"><text v-for="(letter,i) in startupTitleChars" :key="i" class="startupTitleChar" :style="startupCharStyle(i,false)">{{ letter }}</text></div>
+        <div class="startupLine" :style="startupByStyle"><text v-for="(letter,i) in startupByChars" :key="i" class="startupByChar" :style="startupCharStyle(i+4,true)">{{ letter }}</text></div>
+        <div class="startupProgress" :style="startupProgressStyle"><div class="startupProgressBar" :style="{width:stage}"></div></div>
+        <text class="startupStatus" :style="startupStatusStyle">{{ startupStatus }}</text>
+      </div>
+    </div>
+    </div>
   </div>
 </div>
 </template>

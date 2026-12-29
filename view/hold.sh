@@ -85,7 +85,7 @@ apply() {
         *) return 1;;
     esac
 }
-pid=; handled=; misses=0; prior_screen=; last_uptime=0; wake_pending=0; retry_at=0
+pid=; handled=; misses=0; prior_screen=; last_uptime=0
 journal(){
     case "$1" in start|sleep|wake|resume-gap|desktop|apply-ok|apply-failed|stop) ;; *) return;; esac
     [ ! -L hold.events ] && [ ! -L hold.events.1 ] || return
@@ -107,7 +107,8 @@ fi
 while active; do
     read -r uptime rest < /proc/uptime || uptime=0
     now=${uptime%%.*}
-    screen=$(cat /tmp/.screen_state 2>/dev/null)
+    screen=
+    IFS= read -r screen 2>/dev/null < /tmp/.screen_state || :
     if [ "$screen" = screen_on=0 ]; then
         if [ "$prior_screen" != off ]; then journal sleep; fi
         prior_screen=off
@@ -115,10 +116,11 @@ while active; do
         sleep 4
         continue
     fi
-    if [ "$prior_screen" = off ]; then wake_pending=1; journal wake; fi
-    if [ "$last_uptime" -gt 0 ] && [ "$((now-last_uptime))" -gt 15 ]; then wake_pending=1; journal resume-gap; fi
+    # A surviving desktop keeps its frame setting across display sleep.
+    # Wake/gap events are diagnostic only; restore only a new PID/start identity.
+    if [ "$prior_screen" = off ]; then journal wake; fi
+    if [ "$last_uptime" -gt 0 ] && [ "$((now-last_uptime))" -gt 15 ]; then journal resume-gap; fi
     prior_screen=on; last_uptime=$now
-    if [ "$wake_pending" = 1 ] && [ "$now" -ge "$retry_at" ]; then handled=; fi
     if ! stamp; then
         pid=$(pidof miniapp 2>/dev/null)
         if ! stamp; then
@@ -145,10 +147,10 @@ while active; do
             printf '%s %s\n' "$current" "$ok" > hold.status.new && mv -f hold.status.new hold.status
             handled=$expected
             if [ "$ok" = 1 ]; then
-                wake_pending=0; retry_at=0; journal apply-ok
+                journal apply-ok
             else
                 journal apply-failed
-                if [ "$wake_pending" = 1 ]; then retry_at=$((now+60)); else exit 1; fi
+                exit 1
             fi
         fi
     fi

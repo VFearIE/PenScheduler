@@ -1185,7 +1185,7 @@ for f in /tmp/.screen_state /tmp/.weston_drm.conf /tmp/screen_status /sys/class/
  head -c 96 "$f" 2>/dev/null;echo
 done
 echo @GROUP=input
-head -c 12288 /proc/bus/input/devices 2>/dev/null
+head -c 12288 /proc/bus/input/devices 2>/dev/null | grep -E '^(I:|N: Name=|H: Handlers=|B: (EV|KEY|REL|ABS|MSC|SW)=|$)'
 for p in $(pidof input-event-daemon 2>/dev/null);do
  echo DAEMON=$p
  head -c 1024 /proc/$p/stat 2>/dev/null;echo

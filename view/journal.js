@@ -17,7 +17,7 @@ const JOURNAL_FIELDS = {
     'upload.result':['ok','status','stage','reason','duration_ms']
 }
 const JOURNAL_ENUMS = {
-    setting:['target_fps','model_mode','layout_mode','extreme_mode','silent_mode','sleep_mode','persistent'],
+    setting:['target_fps','model_mode','layout_mode','extreme_mode','silent_mode','sleep_mode','persistent','touch_gain','touch_gain_factor'],
     model:['A','B','C','D','auto','unknown'],
     stage:['init','settings','apply','persist','hook','install','launch','receipt','recover','restore','collect','probe','save','send','fallback','response','cleanup','lifecycle','run'],
     reason:['timeout','cancelled','interrupted','unavailable','rejected','invalid','io','network','http','exception','unknown'],
@@ -36,6 +36,11 @@ function journalClean(name,fields){
     if(!Object.prototype.hasOwnProperty.call(JOURNAL_FIELDS,name))return null
     const data={}
     for(const key of JOURNAL_FIELDS[name]){
+        if(name==='setting.change'&&fields&&fields.setting==='touch_gain_factor'&&['before','after'].includes(key)){
+            const n=fields[key],t=Math.round(Number(n)*10)
+            if(typeof n==='number'&&Number.isFinite(n)&&t>=1&&t<=100&&Math.abs(n*10-t)<1e-7)data[key]=n
+            continue
+        }
         const value=journalField(key,fields && fields[key])
         if(value!==undefined)data[key]=value
     }
@@ -52,7 +57,7 @@ function createJournal(read,dir,options={}){
     const now=options.now||(()=>Date.now())
     const session=Math.max(0,Math.floor(now())).toString(36)+'-'+Math.random().toString(36).slice(2,10)
     const state={schema:1,generation:0,events:[],dropped:0}
-    let sequence=0,dirty=false,timer=null,writing=null,lastWrite=-Infinity,loaded=false,loadPromise
+    let sequence=0,dirty=false,timer=null,writing=null,lastWrite=-Infinity,loaded=false,loadPromise,closed=false
     let storage=journalPath(dir)?'pending':'unavailable',failures=0
     function trim(){
         while(state.events.length>JOURNAL_LIMITS.events || JSON.stringify(state).length>JOURNAL_LIMITS.bytes){state.events.shift();state.dropped++}
@@ -96,10 +101,11 @@ function createJournal(read,dir,options={}){
         return loadPromise
     }
     function schedule(){
-        if(timer!==null || writing || !journalPath(dir))return
+        if(closed || timer!==null || writing || !journalPath(dir))return
         timer=setTimeout(()=>{timer=null;flush().catch(()=>{})},Math.max(JOURNAL_LIMITS.delay,JOURNAL_LIMITS.interval-(now()-lastWrite)))
     }
     function event(name,fields={}){
+        if(closed)return false
         const data=journalClean(name,fields);if(!data)return false
         const at=Math.max(0,Math.floor(now())),previous=state.events[state.events.length-1]
         if(previous && previous.session===session && previous.name===name && JSON.stringify(previous.data)===JSON.stringify(data) && at-previous.at_ms>=0 && at-previous.at_ms<2000){previous.repeat=Math.min(9999,(previous.repeat||1)+1)}
@@ -144,7 +150,13 @@ function createJournal(read,dir,options={}){
         }catch(_){}
         return flush()
     }
-    return {init,start,event,flush,snapshot,transition:(setting,before,after,ok)=>event('setting.change',{setting,before,after,ok})}
+    async function close(){
+        if(closed)return storage==='ready'
+        closed=true
+        if(timer!==null){clearTimeout(timer);timer=null}
+        return flush()
+    }
+    return {init,start,event,flush,snapshot,close,transition:(setting,before,after,ok)=>event('setting.change',{setting,before,after,ok})}
 }
 function journalFor(page){
     if(!page._journal)page._journal=createJournal(sh,page.dir)
