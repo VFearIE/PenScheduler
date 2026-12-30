@@ -36,8 +36,23 @@ async function test(){
    emit(raw);const ink=p.railInk,m=p._railSample
    assert.equal(m.offset,Math.max(0,Math.min(raw,max)));assert.equal(m.excess,raw-m.offset)
    assert.equal(m.fraction,m.offset/max);assert(ink.position>=0&&ink.position+ink.length<=28.00001)
-   assert.equal(ink.zoom>1,!!m.excess);assert(ink.zoom<=1.044)
+   assert.equal(ink.zoom>1,!!m.excess);assert(ink.zoom<=1.094)
    if(raw<0)assert.equal(ink.pivot,s.view);if(raw>max)assert.equal(ink.pivot,max)
+  }
+  const pull=parseInt(p.railPull),fling=parseInt(p.railFling)
+  if(w===936&&!vertical)assert.deepEqual([pull,fling],[300,200])
+  if(w===936&&vertical)assert.deepEqual([pull,fling],[61,89])
+  assert(pull<=s.view*.34+1&&fling<=s.view*.38+1)
+  for(const sign of [-1,1]){
+   let last=0
+   for(let i=1;i<=pull;i++){
+    emit((sign<0?0:max)+sign*i)
+    const movement=i-(p.railInk.zoom-1)*s.view
+    assert(movement>=last-.001);last=movement
+    assert.equal(p.railInk.position,sign<0?0:28-p.railInk.length)
+   }
+   assert.equal(p.railInk.zoom,1.094)
+   s.end({});assert.equal(p.railInk.zoom,1)
   }
   emit(-15);s.end({type:'scrollend'});assert.equal(p.railInk.zoom,1);assert.equal(p.railInk.position,0)
   emit(max+11);s.end({contentOffset:{[s.axis]:max}});assert.equal(p.railInk.position+p.railInk.length,28)

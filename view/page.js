@@ -122,7 +122,8 @@ export default {
         },
         statusBarStacked(){return this.sw<650},
         headerHeight(){return this.statusBarStacked?51:37},
-        headerBrandVisible(){return this.sw*(this.sh>this.sw?0.82:1)>=462},
+        headerBrandVisible(){return this.sw*(this.sh>this.sw?0.82:1)>=(this.isPortraitV?310:462)},
+        railCompactBrand(){return this.isPortraitV&&this.sw*(this.sh>this.sw?0.82:1)<360},
         headerTwoLines(){
             const free=parseInt(this.barStyle.width)-(this.headerBrandVisible?108:0)
             return this.statusBarStacked&&free<(this.isPortraitV?390:416)
@@ -262,9 +263,16 @@ export default {
             return 4*span(this.cardStyle(0))+span(this.enhancementWrapStyle)+span(this.cardStyle(4))
         },
         railRange(){return Math.max(0,this.railContent-this.railViewport)},
-        railLimit(){return this.railRange&&this.railViewport>0?Math.min(42,Math.max(12,Math.round(this.railViewport*0.048))):0},
+        railLimit(){
+            if(!this.railRange||this.railViewport<=0)return 0
+            const view=this.railViewport
+            return this.isPortraitV?Math.min(300,Math.round(view*0.26)):Math.min(300,Math.round(view/3))
+        },
         railPull(){return px(this.railActive?this.railLimit:0)},
-        railFling(){return px(this.railActive?this.railLimit*0.72:0)},
+        railFling(){
+            if(!this.railActive||!this.railLimit)return '0px'
+            return px(this.isPortraitV?Math.min(200,this.railViewport*0.38):this.railLimit*2/3)
+        },
         railEvents(){
             // A different axis, geometry or lifecycle invalidates callbacks held by the old view.
             const state={axis:this.railAxis,active:this.railActive,view:this.railViewport,content:this.railContent,phase:this.enhancementAnimation}
@@ -347,14 +355,18 @@ export default {
             this._railSample={axis:s.axis,raw,content,offset,fraction,excess}
             // Only the native overshoot drives deformation. Anchor opposite the contacted edge.
             const limit=this.railLimit,distance=Math.min(Math.abs(excess),limit)
-            const pressure=limit?distance/limit:0,compression=pressure*(2-pressure)
+            // Keep the original thumb response. The surface uses the longer native excursion.
+            const travel=Math.min(42,Math.max(12,Math.round(view*0.048)))
+            const pressure=Math.min(1,distance/travel),compression=pressure*(2-pressure)
             const normal=max?Math.max(10,Math.min(19,28*view/content)):28
             const length=Math.round(normal*(1-0.31*compression))
             const ink=this.railInk
             ink.length=length
             ink.position=Math.round((28-length)*fraction*10)/10
             ink.pivot=distance?(excess<0?view:max):0
-            ink.zoom=distance?1+Math.round(10000*Math.min(0.044,distance*(0.82-0.12*pressure)/view))/10000:1
+            // Smooth saturation; with full travel the contact edge still moves monotonically.
+            const u=distance?Math.min(1,distance/Math.min(limit,view*0.22)):0
+            ink.zoom=1+Math.round(940*u*(2-u))/10000
         },
         // The visible frame survives dismissal. Its timer never writes a business field.
         clearPopup(){

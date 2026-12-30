@@ -26,21 +26,29 @@ function previewRail(vm){
             interrupt()
             if(!over&&!speed)return
             const start=performance.now(),d=over
+            const peak=speed?Math.sign(speed)*Math.min(parseInt(vm.railFling),Math.abs(speed)/65):d
+            const impact=speed?Math.min(140,Math.max(48,Math.abs(peak)*.65)):0
+            const duration=1000*Math.sqrt(2*Math.abs(peak)/1600)
             function step(now){
                 if(vm.railEvents!==s)return
-                const t=(now-start)/1000,k=24
-                over=(d+(speed+k*d)*t)*Math.exp(-k*t)
-                if(t>.36||(t>.06&&Math.abs(over)<.08))over=0
+                const elapsed=Math.max(0,now-start)
+                if(elapsed<impact){
+                    const u=elapsed/impact
+                    over=d+(peak-d)*u*(2-u)
+                }else{
+                    const u=duration?Math.min(1,(elapsed-impact)/duration):1
+                    over=peak*(1-u)*(1-u)*(1+2*u)
+                }
                 draw()
-                frame=over?requestAnimationFrame(step):0
+                frame=elapsed<impact+duration?requestAnimationFrame(step):0
             }
             frame=requestAnimationFrame(step)
         }
         function pull(delta){
             if(!s.active||!limit()||!delta)return
             interrupt()
-            const cap=vm.railLimit
-            over=Math.sign(delta)*cap*(1-Math.exp(-(Math.abs(delta)*.46+Math.max(0,over*Math.sign(delta)))/cap))
+            const cap=vm.railLimit,sign=Math.sign(delta)
+            over=sign*(cap-(cap-Math.max(0,over*sign))*Math.exp(-Math.abs(delta)*.84/cap))
             draw()
         }
         function scroll(){

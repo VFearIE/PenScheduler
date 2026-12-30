@@ -1,8 +1,12 @@
 <template>
 <div class="page" :style="pageStyle">
   <div class="bar" :style="barStyle">
-    <div class="row" :style="{display:headerBrandVisible?'flex':'none'}"><div class="brand"><div class="stroke short"></div><div class="stroke tall"></div><div class="stroke mid"></div></div><text class="name">笔上调度</text></div>
-    <div class="row railHint" :style="railHintStyle"><rail-meter :ink="railInk" :vertical="isPortraitV"></rail-meter><text v-if="railHintText" class="hint">{{ isPortraitV ? '上下滑动浏览' : '左右滑动浏览' }}</text></div>
+    <div class="row" :style="{display:headerBrandVisible?'flex':'none'}">
+      <div v-if="!railCompactBrand" class="brand"><div class="stroke short"></div><div class="stroke tall"></div><div class="stroke mid"></div></div>
+      <text class="name" :style="railCompactBrand?{fontSize:'13px'}:{}">笔上调度</text>
+      <div v-if="isPortraitV && headerBrandVisible" class="row" :style="{marginLeft:'8px'}"><rail-meter :ink="railInk" :vertical="true"></rail-meter></div>
+    </div>
+    <div v-if="!isPortraitV || !headerBrandVisible || railHintText" class="row railHint" :style="railHintStyle"><rail-meter v-if="!isPortraitV || !headerBrandVisible" :ink="railInk" :vertical="isPortraitV"></rail-meter><text v-if="railHintText" class="hint">{{ isPortraitV ? '上下滑动浏览' : '左右滑动浏览' }}</text></div>
     <div class="headerStatus" :style="headerStatusStyle">
       <div class="row statusIcons">
         <div class="statusIconGroup">
@@ -22,7 +26,7 @@
     </div>
   </div>
   <scroller class="rail" ref="mainRail" :key="railAxis" :style="railStyle" :scroll-direction="isPortraitV ? 'vertical' : 'horizontal'" :scrollable="railActive && railRange > 0" show-scrollbar="false"
-    :over-scroll="railPull" :over-fling="railFling" :scroll-event-interval="12" offset-accuracy="1" @scroll="railEvents.move" @scrollend="railEvents.end">
+    :over-scroll="railPull" :over-fling="railFling" over-gravity="1600" :scroll-event-interval="12" offset-accuracy="1" @scroll="railEvents.move" @scrollend="railEvents.end">
     <rail-surface ref="railSurface" class="strip" :ink="railInk" :vertical="isPortraitV" :style="stripStyle">
       <div class="card" :style="cardStyle(0)">
         <div class="between"><div class="row"><image class="sectionIcon" :src="art.tools"></image><text class="caption">工具</text></div></div>
