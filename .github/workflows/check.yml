@@ -115,6 +115,9 @@ jobs:
           node tests/upload-progress116.cjs
           node tests/upload-staging116.cjs
           node tests/upload-work116.mjs
+          node tests/popup-motion.cjs
+          node tests/newtouch-ui116.cjs
+          node tests/probe-driver116.cjs
           python3 -B -m unittest discover -s server -p 'test_internal*.py'
       - name: Build complete official AMR
         id: package

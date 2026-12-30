@@ -59,7 +59,7 @@ for (const [w,h] of [[480,480],[540,1168],[1000,300],[412,915],[1366,1024],[1920
   const width = parseInt(p.sheetStyle.width);
   assert.equal(width,Math.min(500,w-18),'settings uses standard 500px information width');
   const bodyExpression = template.match(/<scroller class="body" :style="([^"]+)"/)[1];
-  const body = parseInt(vm.runInNewContext('('+bodyExpression+')',{modal:p.modal,sh:h,bodyStyle:p.bodyStyle,Math}).height);
+  const body = parseInt(vm.runInNewContext('('+bodyExpression+')',{popup:{...p.popup,modal:p.modal},modal:p.modal,sh:h,bodyStyle:p.bodyStyle,Math}).height);
   assert(body>0 && body+125<=h,'scroll body and fixed footer fit '+w+'x'+h);
   p.modal='sleepInfo';assert.equal(parseInt(p.sheetStyle.width),width);
   for (const model of ['A','B','C','D','未知']) {p.modelMode=model;assert.equal(p.enhancementFeatureCount,4);}

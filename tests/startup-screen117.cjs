@@ -12,7 +12,7 @@ async function advance(f,ms){
 }
 function screenTimers(f){return Object.keys(f.p._jobs||{}).filter(k=>k.startsWith('startupScreen')&&f.timers.has(f.p._jobs[k]))}
 (async()=>{
- const f=fixture({screenManual:true});computed(f);assert.equal(f.p.startupScreen,true);assert.equal(f.p.ready,false);assert.equal(f.p.startupScreenStyle.opacity,1);assert.equal(f.p.startupVersion,'Ver__VERSION__ / 2027.1.1');
+ const f=fixture({screenManual:true});computed(f);assert.equal(f.p.startupScreen,true);assert.equal(f.p.ready,false);assert.equal(f.p.startupScreenStyle.opacity,1);assert.equal(f.p.startupVersion,'Ver__VERSION__ / '+fs.readFileSync('view/core.js','utf8').match(/const RELEASE = '([^']+)'/)[1].split('-').map(Number).join('.'));
  const work=f.mount();await flush();assert.equal(f.p.ready,false);assert.equal(f.p.modal,'wait');assert.equal(f.p.available(),false);assert.equal(f.p.startupPhase,'warmup');const count=f.shells.length;
  assert(!f.trace.includes('monitor')&&!f.trace.includes('sleep'),'heavy reads not started before intro');
  await advance(f,159);assert.equal(f.p.startupLogo,false);assert.equal(f.p.startupCharsShown,0);assert.equal(f.shells.length,count);
