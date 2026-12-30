@@ -5,7 +5,7 @@ const html=text('view/template.html'),style=text('src/pages/index/index.less')
 const parts=['core','journal','assist','internal-debug','startup','speaker','awake','pen-tip','touch-gain','reset','desktop','page','actions','network','lifecycle']
 const src=parts.map(n=>text(`view/${n}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=')
 let id=0,time=0
-const jobs=new Map(),env={console,setTimeout(fn,ms){jobs.set(++id,{fn,due:time+ms});return id},clearTimeout(k){jobs.delete(k)},require(){throw Error('no device calls')}}
+const jobs=new Map(),env={console,Date:{now:()=>time},setTimeout(fn,ms){jobs.set(++id,{fn,due:time+ms});return id},clearTimeout(k){jobs.delete(k)},require(){throw Error('no device calls')}}
 for(const [,name] of text('view/core.js').matchAll(/^import (\w+) from .*\.png'/gm))env[name]=''
 vm.runInNewContext(src,env)
 const modes=[...new Set(Array.from(html.matchAll(/popup.modal === '([^']+)'/g),m=>m[1]))]
@@ -38,7 +38,9 @@ async function run(){
   await advance(189);assert.equal(p.popup.modal,mode);await advance(1);assert.equal(p.popup.modal,'');p.modal='';await tick()
  }
  assert.match(html,/:key="popup.modal"[^>]*@click.stop="noop"/)
- assert.match(html,/v-if="!startupScreen && modalFrame"[^>]*@click.stop="closeSelectionBackdrop"/)
+ assert.match(html,/v-if="selectionBackdropVisible"[^>]*class="selectionBackdrop"[^>]*@touchend.stop="endSelectionBackdrop"[^>]*@click.stop="clickSelectionBackdrop"/)
+ assert.match(style,/\.selectionBackdrop\s*\{[^}]*position:absolute[^}]*z-index:0/)
+ assert.match(style,/\.sheet\s*\{[^}]*position:relative[^}]*z-index:1/)
  for(const mode of ['layout','model']){
   p.show(mode,'选择');await advance(30);p.modelMode='auto';p.layoutMode='auto'
   p.closeSelectionBackdrop();await advance(0);assert.equal(p.modal,'');assert.equal(p.popup.modal,mode);assert.equal(p.popup.phase,'out')
@@ -50,6 +52,22 @@ async function run(){
  p.show('model','忙碌');await advance(30);p.busy='model';p.closeSelectionBackdrop();assert.equal(p.modal,'model');p.busy='';p.dismiss();await advance(190)
  p.show('layout','切换');await advance(30);p.show('confirm','确认');p.closeSelectionBackdrop();assert.equal(p.modal,'confirm');await advance(220);assert.equal(p.popup.modal,'confirm');p.dismiss();await advance(190)
  console.log('PASS selection backdrop: layout/model animated exit, repeated clicks safe, panel stops propagation, protected dialogs/busy/transition unchanged')
+ const point=(x,y)=>({touches:[{clientX:x,clientY:y}]})
+ const ended=(x,y)=>({touches:[],changedTouches:[{clientX:x,clientY:y}]})
+ for(const mode of ['layout','model']){
+  p.show(mode,'原生轻触');await advance(30);assert(p.selectionBackdropVisible)
+  p.beginSelectionBackdrop(point(8,9));p.endSelectionBackdrop(ended(9,10));await advance(0)
+  assert.equal(p.modal,'');assert.equal(p.popup.phase,'out');assert.equal(p.popup.modal,mode)
+  p.clickSelectionBackdrop();await advance(189);assert.equal(p.popup.modal,mode);await advance(1);assert.equal(p.popup.modal,'')
+ }
+ p.show('layout','拖动');await advance(30);p.beginSelectionBackdrop(point(1,1));p.moveSelectionBackdrop(point(40,1));p.endSelectionBackdrop(ended(40,1));p.clickSelectionBackdrop();assert.equal(p.modal,'layout')
+ p.beginSelectionBackdrop(point(1,1));p.cancelSelectionBackdrop();p.endSelectionBackdrop(ended(1,1));p.clickSelectionBackdrop();assert.equal(p.modal,'layout')
+ p.beginSelectionBackdrop({touches:[{clientX:1,clientY:1},{clientX:2,clientY:2}]});p.endSelectionBackdrop(ended(1,1));p.clickSelectionBackdrop();assert.equal(p.modal,'layout')
+ p.beginSelectionBackdrop(point(1,1));await advance(1201);p.endSelectionBackdrop(ended(1,1));p.clickSelectionBackdrop();assert.equal(p.modal,'layout')
+ p.beginSelectionBackdrop(point(1,1));p.visible=false;await tick();assert.equal(p._selectionBackdropTouch,null);p.visible=true;await advance(30);p.endSelectionBackdrop(ended(1,1));assert.equal(p.modal,'layout');p.dismiss();await advance(190)
+ p.show('model','跨框');await advance(30);p.beginSelectionBackdrop(point(1,1));p.show('layout','下一框');await advance(220);p.endSelectionBackdrop(ended(1,1));assert.equal(p.modal,'layout');p.dismiss();await advance(190)
+ p.show('layout','点击兼容');await advance(30);await advance(450);p.clickSelectionBackdrop();await tick();assert.equal(p.modal,'');assert.equal(p.popup.phase,'out');await advance(190)
+ console.log('PASS dedicated native backdrop touchend: both selection dialogs animate out, drag/cancel/multitouch/longpress/stale gestures/synthetic clicks suppressed; click-only fallback retained')
  p.show('rebootChoice','重启');await advance(360);p.pickReboot('softReboot');await tick();assert.equal(p.popup.choice,'softReboot');p.confirmRebootChoice();await tick()
  assert.equal(p.modal,'confirm');assert.equal(p.popup.modal,'rebootChoice');assert.equal(p.popup.phase,'out');await advance(220);assert.equal(p.popup.action,'softReboot');assert.equal(p.popup.phase,'in')
  p.dismiss();p.show('wait','整理');await advance(220);assert.equal(p.popup.title,'整理');p.show('wait','上传');await tick();assert.equal(p.popup.phase,'out');p.show('result','完成');await advance(220);assert.equal(p.popup.title,'完成')
