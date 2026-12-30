@@ -12,8 +12,8 @@ export default {
         RailMeter:{
             props:['ink','vertical'],
             render(h){
-                const v=this.vertical,i=this.ink,axis=v?'Y':'X',span=v?24:28
-                const track={position:'relative',flexShrink:0,width:v?'4px':'28px',height:v?'24px':'4px',borderRadius:'2px',backgroundColor:'#c6d3e6'}
+                const v=this.vertical,i=this.ink,axis=v?'Y':'X',span=v?22:28
+                const track={position:'relative',flexShrink:0,width:v?'4px':'28px',height:v?'22px':'4px',borderRadius:'2px',backgroundColor:'#c6d3e6'}
                 // A layout pass can clamp an in-flight overshoot on Falcon. Only transform during motion.
                 const base=i.rest+'px'
                 const slide={position:'absolute',top:'0px',left:'0px',width:v?'4px':base,height:v?base:'4px',
@@ -366,7 +366,7 @@ export default {
             // Keep the original thumb response. The surface uses the longer native excursion.
             const travel=Math.min(42,Math.max(12,Math.round(view*0.048)))
             const pressure=Math.min(1,distance/travel),compression=pressure*(2-pressure)
-            const span=s.axis==='y'?24:28
+            const span=s.axis==='y'?22:28
             const normal=max?Math.max(10,Math.min(19,28*view/content))*span/28:span
             const length=Math.round(normal*(1-0.31*compression))
             const ink=this.railInk
@@ -377,7 +377,7 @@ export default {
             ink.pivot=excess<0?view:0
             // Smooth saturation; with full travel the contact edge still moves monotonically.
             const u=distance?Math.min(1,distance/Math.min(limit,view*0.22)):0
-            ink.zoom=1+Math.round(940*u*(2-u))/10000
+            ink.zoom=1+Math.round(600*u*(2-u))/10000
         },
         // The visible frame survives dismissal. Its timer never writes a business field.
         clearPopup(){

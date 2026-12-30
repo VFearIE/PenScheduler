@@ -21,11 +21,11 @@
 
 ## 首页主列表与迷你状态条
 
-`isPortraitV` 决定主轴和提示方向。横向占 28 × 4 px，竖向占 4 × 24 px。提示文字按标题栏剩余宽度显示，窄屏优先保留状态条和全部读数。状态分两行时仍用原有 51 px 栏高。
+`isPortraitV` 决定主轴和提示方向。横向占 28 × 4 px，竖向占 4 × 22 px。提示文字按标题栏剩余宽度显示，窄屏优先保留状态条和全部读数。状态分两行时仍用原有 51 px 栏高。
 
 Scroll Preview 3 将拉伸放在滚动窗口外。固定的 `railClip` 只裁切视口以外的画面。内部 `railStretch` 整体缩放原生 `rail` 和它的内容。`strip` 保持自然尺寸，避免首尾卡片超出内部绘制边界后被截掉。重排测量直接读取 `strip` 的元素引用。
 
-X7 Pro 上 `WXScrollView::relayout` 在重新计算位置后发现偏移改变时会调用 `abortAnimation`。因此同一布局下的滑块保持固定宽高，只由两层 transform 分别处理平移和压缩。松手后仍然使用原生 `overFling` 和 `scroll` 事件。触边距离受剩余速度影响，不保证每次达到上限。保留第二版正常滑行速度、原生回弹参数及 9.4% 拉伸上限。实机复测请在离边界尚有一段距离时松手，观察首尾卡片、越界持续时间及回位后点击。
+X7 Pro 上 `WXScrollView::relayout` 在重新计算位置后发现偏移改变时会调用 `abortAnimation`。因此同一布局下的滑块保持固定宽高，只由两层 transform 分别处理平移和压缩。松手后仍然使用原生 `overFling` 和 `scroll` 事件。触边距离受剩余速度影响，不保证每次达到上限。正常滑行速度与原生回弹参数保持第二版；当前拉伸上限按最新要求降为 6%。实机复测请在离边界尚有一段距离时松手，观察首尾卡片、越界持续时间及回位后点击。
 
 Falcon 的 `scroller` 文档列出 `scrollstart`、`scroll`、`scrollend` 及边界通知。这里用 `scroll` 获取位置，用 `scrollend` 清除临时变形。X7 Pro 与 P5 库的 `WXScroller::fireScrollEvent` 直接读取 `getScrollX/Y()`，左滑和上滑使偏移增加。`contentOffset.x/y` 与 `contentSize.width/height` 采用页面像素。内容尺寸取自内部视图，视口采用 `railStyle` 在同一轴的明确尺寸。未设置额外设计视口。原厂 Weex 编译器将属性转为 `overScroll`、`overFling`、`scrollEventInterval`、`offsetAccuracy`。本页请求 12 ms、1 px 采样，实际频率取决于设备。
 
@@ -33,7 +33,7 @@ Falcon 的 `scroller` 文档列出 `scrollstart`、`scroll`、`scrollend` 及边
 - 展开与收起期间，收到的 `contentSize` 优先。若滚动静止，可用 `$page.$dom.getComponentRect` 在 350 ms 重排期间最多读取九次当前表面长度。缺少该接口时仍按目标布局和后续事件校正。切轴重建主列表，旧状态回调失效。进入弹窗、隐藏、卸载和重排会清除临时拉伸并取消旧采样。
 - Scroll Preview 2：竖条紧靠品牌文字右侧 8 px，横排位置不动。竖排可用宽度不足 360 px 时优先缩小品牌；低于 310 px 时保留原无品牌布局与独立竖条。滑块的压缩响应仍按首版 4.8%（12–42 px）计算，最多缩短约 31%。
 - X7 Pro 真机桌面 `8080222437664451` 的 HorizontalScroller 默认越界距离为 300/200 px，VerticalScroller 为 60/90 px；首页横向调用未覆盖前两值。这是组件限幅，不代表每次手势的实测位移。首页 rail 横向按视口的 1/3、2/9 取值，上限 300/200；竖排按高度的 26%/38% 取值并封顶 300/200，使短屏接近原厂竖向参数，长屏有足够行程。
-- 同一固件 `libfalcon.so`（SHA256 91e23dce…64a58）支持局部 `overGravity`。`SplineOverScroller::startSpringback` 的回位时长为约 1000 × √(2 × 越界像素 / 减速度) ms。仅主列表设置 1600，较默认 2000 在相同位移下增加约 12% 时长；未支持该属性时由原厂默认值决定。拖动、松手和回位仍交给原生 `ScrollView`。同源拉伸曲线 0.094 × u × (2 − u)，u 为越界距离相对视口 22% 的比例，截至 1，锚点位于可见区域对侧。回到合法区间后立即恢复 1 倍。无额外的原生端 JS 弹簧、触摸拦截或位置写入。
+- 同一固件 `libfalcon.so`（SHA256 91e23dce…64a58）支持局部 `overGravity`。`SplineOverScroller::startSpringback` 的回位时长为约 1000 × √(2 × 越界像素 / 减速度) ms。仅主列表设置 1600，较默认 2000 在相同位移下增加约 12% 时长；未支持该属性时由原厂默认值决定。拖动、松手和回位仍交给原生 `ScrollView`。同源拉伸曲线 0.06 × u × (2 − u)，u 为越界距离相对视口 22% 的比例，截至 1，锚点位于可见区域对侧。回到合法区间后立即恢复 1 倍。无额外的原生端 JS 弹簧、触摸拦截或位置写入。
 - `RailMeter` 与 `RailSurface` 只订阅各自使用的 `railInk` 字段。常规滚动只改变滑块。`tools/preview-rail.js` 单独将 DOM 滚动映射为同格式输入，为浏览器补充越界和阻尼，仅随预览 HTML 分发。
 
 运行 `node tests/rail117.cjs` 检查原厂模板编译、Vue 2 更新范围、双轴事件回放和失效回调。真机重点验收慢拉、快甩到边、回弹途中反向、松手后轻点、增强组收放、弹窗打断及返回。若固件仅上报合法区间，状态条仍显示进度，额外拉伸与压缩将不可见。先核对事件再调参数。
