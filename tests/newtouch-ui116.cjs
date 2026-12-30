@@ -35,7 +35,7 @@ const capsuleStart = template.indexOf('<div class="statusIconGroup">');
 const capsuleEnd = template.indexOf('<div class="headerFps"',capsuleStart);
 const capsule = template.slice(capsuleStart,capsuleEnd);
 assert(capsule.includes('{{ touchGainFactorText }}'));
-assert(!capsule.includes('statusTouchTextOn'));assert(/\.statusTouchText\s*\{[^}]*color:#244776/.test(styles));
+assert(!capsule.includes('statusTouchTextOn'));assert(/\.statusTouchText\s*\{[^}]*color:#194636/.test(styles));
 assert(!/statusTouchText[^\n]*background-color/.test(styles), 'ratio has no separate frame');
 for (const action of ['openTouchGainSettings','openTouchGainFactorIME','setTouchGainRecommended','applyTouchGainSettings']) assert(template.includes('@click="'+action+'"'));
 for (const text of ['0.1～10.0 倍 · 步进0.1 · 推荐2.9倍','只调整松手后的惯性距离，不改变点击位置或帧率。','暂不支持多机型适配','保存应用']) assert(template.includes(text));

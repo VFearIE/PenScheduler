@@ -12,6 +12,16 @@ export default {
         return {
             dir:'', ready:false, initError:'', _initFailed:false, _startupCancelled:false, _startupToken:0, visible:true, dead:false, session:0, polling:false, clockNow:Math.floor(Date.now()/60000)*60000,
             appVersion:APP_VERSION, release:RELEASE, aboutIcon:aboutIconImg,
+            art:{
+                tools:typeof uiToolsImg==='undefined'?'':uiToolsImg,
+                keep:typeof uiKeepImg==='undefined'?'':uiKeepImg,
+                dial:typeof uiDialImg==='undefined'?'':uiDialImg,
+                layout:typeof uiLayoutImg==='undefined'?'':uiLayoutImg,
+                model:typeof uiModelImg==='undefined'?'':uiModelImg,
+                lab:typeof uiLabImg==='undefined'?'':uiLabImg,
+                gauge:typeof uiGaugeImg==='undefined'?'':uiGaugeImg,
+                orbit:typeof uiOrbitImg==='undefined'?'':uiOrbitImg,
+            },
             startupScreen:true,startupPhase:'enter',startupLogo:false,startupCharsShown:0,startupEntryDone:false,
             startupTitleChars:['笔','上','调','度'],startupByChars:['b','y',' ','V','F','e','a','r','I','E'],
             credits:[{name:'56dz',detail:'适配了X6P等一系列B类设备，并对P5等C类设备帧率调节路径实现有重要帮助'},{name:'Magniswan',detail:'为无声模式实现提供了基础框架'},{name:'nval',detail:'PB浏览器项目证明了P5上能够实现APP内60帧，渲染路径对于本项目有启发性'},{name:'小恒',detail:'OpenFalcon 项目证明了 P5上可以实现一定体系下的60帧，源码对于掌握P5的渲染流程有着重要帮助'}],
@@ -47,10 +57,10 @@ export default {
             const bodyW=stacked?Math.max(logo,main):logo+gap+main,mainH=170*s,bodyH=stacked?logo+gap+mainH:Math.max(logo,mainH)
             return {w,h,stacked,s,logo,gap,main,mainH,bodyW,bodyH,left:(w-bodyW)/2,top:Math.max(40,(h-bodyH)/2+10*s)}
         },
-        startupScreenStyle(){return {width:px(this.sw),height:px(this.sh),opacity:this.startupPhase==='exit'?0:1,transform:'translateY('+(this.startupPhase==='exit'?this.sh:0)+'px)'}},
-        startupVersionStyle(){const g=this.startupGeometry;return {left:px(Math.max(12,22*g.s)),top:px(Math.max(10,14*g.s)),fontSize:px(Math.max(10,13*g.s))}},
+        startupScreenStyle(){return {width:px(this.sw),height:px(this.sh),opacity:this.startupPhase==='exit'?0:1,transform:this.startupPhase==='exit'?'translateY('+px(-Math.min(this.sh*0.15,78))+') scale(1.04)':'translateY(0px) scale(1)'}},
+        startupVersionStyle(){const g=this.startupGeometry;return {left:px(Math.max(20,22*g.s,this.sh>this.sw?this.sw*0.1:0)),top:px(Math.max(10,14*g.s)),fontSize:px(Math.max(10,13*g.s))}},
         startupBodyStyle(){const g=this.startupGeometry;return {left:px(g.left),top:px(g.top),width:px(g.bodyW),height:px(g.bodyH),flexDirection:g.stacked?'column':'row'}},
-        startupLogoStyle(){const g=this.startupGeometry;return {width:px(g.logo),height:px(g.logo),borderRadius:px(28*g.s),marginRight:g.stacked?'0px':px(g.gap),marginBottom:g.stacked?px(g.gap):'0px',opacity:this.startupLogo?1:0,transform:'translateY('+(this.startupLogo?0:Math.round(42*g.s))+'px)'}},
+        startupLogoStyle(){const g=this.startupGeometry;return {width:px(g.logo),height:px(g.logo),borderRadius:px(28*g.s),marginRight:g.stacked?'0px':px(g.gap),marginBottom:g.stacked?px(g.gap):'0px',opacity:this.startupLogo?1:0,transform:this.startupLogo?'translateY(0px) scale(1)':'translateY('+px(24*g.s)+') scale(0.78)'}},
         startupMainStyle(){const g=this.startupGeometry;return {width:px(g.main),height:px(g.mainH)}},
         startupTitleStyle(){const g=this.startupGeometry;return {height:px(60*g.s),justifyContent:g.stacked?'center':'flex-start'}},
         startupByStyle(){const g=this.startupGeometry;return {height:px(40*g.s),justifyContent:g.stacked?'center':'flex-start'}},
@@ -59,7 +69,7 @@ export default {
         startupVersion(){return 'Ver'+this.appVersion+' / '+String(this.release).split('-').map(v=>String(Number(v))).join('.')},
         startupStatus(){return parseFloat(this.stage)>=75?'马上就好':'正在读取数据'},
         desktopReloadWarning(){return DESKTOP_RELOAD_WARNING},
-        rebootOptionStyle(){const space=Math.max(144,Math.min(860,this.sh-112));return {height:px(Math.floor((space-16)/2)),marginBottom:'8px'}},
+        rebootOptionStyle(){const space=Math.max(126,Math.min(300,this.sh-124));return {height:px(Math.floor((space-16)/2)),marginBottom:'8px'}},
         silentReadout(){return this.silentState==='已启用'?'启用':this.silentState==='已关闭'?'关闭':this.silentState==='暂不支持'?'不支持':'待确认'},
         sleepReadout(){
             const state=this.sleepNativeStatus
@@ -70,28 +80,46 @@ export default {
         },
         statusBarStacked(){return this.sw<650},
         headerHeight(){return this.statusBarStacked?51:37},
-        headerBrandVisible(){return this.sw>=480},
-        headerReadoutStyle(){return {fontSize:px(this.sw<320?10:12)}},
-        headerDividerStyle(){return {marginLeft:px(this.sw<320?4:7),marginRight:px(this.sw<320?4:7)}},
-        headerStatusStyle(){return {flexDirection:'row',alignItems:'center',justifyContent:'flex-end'}},
-        headerMetaStyle(){return {marginLeft:this.statusBarStacked?'6px':'12px'}},
+        headerBrandVisible(){return this.sw*(this.sh>this.sw?0.82:1)>=462},
+        headerTwoLines(){return this.sw*(this.sh>this.sw?0.82:1)<335},
+        headerReadoutStyle(){return {fontSize:px(this.sw<490?11:13),marginLeft:px(this.sw<490?5:8)}},
+        headerBatteryStyle(){return {width:px(this.sw<490?17:22)}},
+        headerStatusStyle(){return {flexDirection:this.headerTwoLines?'column':'row',alignItems:'center',justifyContent:'center'}},
+        headerMetaStyle(){return {marginTop:this.headerTwoLines?'3px':'0px'}},
         touchGainFactorText(){return Number(this.touchGainFactor||2.9).toFixed(1)+'x'},
-        headerStatusIconStyle(){const compact=this.sw<320&&this.enhancementFeatureCount>3;return {width:px(compact?14:16),height:px(compact?14:16),marginLeft:px(compact?4:this.sw<650?6:10),position:'relative'}},
-        headerFpsStyle(){return {height:px(this.sw<650?22:25),lineHeight:px(this.sw<650?18:21),fontSize:px(this.sw<650?11:12),marginLeft:px(this.sw<650?9:13),paddingLeft:px(this.sw<650?7:9),paddingRight:px(this.sw<650?7:9)}},
+        headerStatusIconStyle(){const compact=this.sw<320&&this.enhancementFeatureCount>3;return {width:px(compact?14:16),height:px(compact?14:16),marginLeft:px(compact?2:this.sw<650?4:7),position:'relative'}},
+        headerFpsStyle(){return {height:px(this.sw<650?22:25),lineHeight:px(this.sw<650?18:21),fontSize:px(this.sw<650?11:12),marginLeft:px(this.sw<650?6:10),paddingLeft:px(this.sw<650?7:9),paddingRight:px(this.sw<650?7:9)}},
         clockText(){const d=new Date(this.clockNow);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')},
 
         silentDescription(){return SILENT_WARNING},
         silentWarning(){return SILENT_WARNING_RED},
-        silentIconStyle(){return {width:px(this.isPortraitV?44:62),height:px(this.isPortraitV?44:62)}},
-        silentCardStyle(){
-            const base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
-            return {width:px(this.isPortraitV?Math.min(500,this.sw-16):base/2),height:px(this.isPortraitV?130:Math.min(310,Math.max(195,this.sh-45))),marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px'}
+        silentIconStyle(){
+            const size=this.isPortraitV?(this.sw>=400?62:40):Math.min(76,Math.max(42,this.enhancementDimension.height-132))
+            return {width:px(size),height:px(size)}
+        },
+        // One scroller. Three panels and a half-width portal fill a pen display.
+        panelSize(){
+            const across=Math.max(216,Math.min(320,2*Math.floor((this.sw-40)/7)))
+            const high=Math.max(156,Math.min(310,this.sh-this.headerHeight-8))
+            const width=this.isPortraitV?Math.min(540,this.sw-24):across
+            return {width,height:this.isPortraitV?260:high,short:!this.isPortraitV&&high<211}
         },
         enhancementDimension(){
-            const base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
-            const cardW=this.isPortraitV?Math.min(500,this.sw-16):base
-            const cardH=this.isPortraitV?260:Math.min(310,Math.max(195,this.sh-45))
-            return {width:this.isPortraitV?cardW:Math.round(cardW/2),height:this.isPortraitV?Math.round(cardH/2):cardH}
+            const s=this.panelSize
+            return {width:this.isPortraitV?s.width:s.width/2,height:this.isPortraitV?s.height/2:s.height}
+        },
+        featureLabelStyle(){
+            if(!this.isPortraitV||this.sw<312)return {}
+            return {position:'absolute',left:px(this.sw>=400?98:58),top:'35px',fontSize:px(this.sw>=400?19:14)}
+        },
+        featureLinkStyle(){
+            if(!this.isPortraitV||this.sw<312)return {}
+            return {position:'absolute',left:px(this.sw>=400?98:58),top:'64px',fontSize:px(this.sw>=400?14:11)}
+        },
+        orbitStyle(){
+            const d=this.enhancementDimension, anchor=this.enhancementArrowAnchorStyle
+            const side=this.isPortraitV?Math.min(220,d.width*0.48):d.width*1.19
+            return {width:px(side),height:px(side),left:px(parseInt(anchor.left)+(parseInt(anchor.width)-side)/2),top:px(parseInt(anchor.top)+(parseInt(anchor.height)-side)/2),transform:this.enhancementExpanded?'rotate(102deg) scale(1.16)':'rotate(0deg) scale(1)'}
         },
         enhancementEntryBodyStyle(){
             const d=this.enhancementDimension
@@ -119,7 +147,7 @@ export default {
         enhancementFeatureCount(){return this.enhancementFeatures.length},
         enhancementEntryStyle(){
             const d=this.enhancementDimension
-            return {width:px(d.width),height:px(d.height),marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px',padding:'10px',opacity:this.shown>1?1:0.88,transform:this.shown>1?'translateY(0px)':'translateY(5px)'}
+            return {width:px(d.width),height:px(d.height),marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px',padding:'10px',opacity:this.shown>1?1:0.74,transform:this.shown>1?'translateY(0px)':'translateY(16px)'}
         },
         enhancementCardsStyle(){
             const d=this.enhancementDimension, open=this.enhancementExpanded
@@ -127,22 +155,35 @@ export default {
         },
         enhancementWrapStyle(){
             const d=this.enhancementDimension, open=this.enhancementExpanded
-            return {width:px(this.isPortraitV?d.width:(open?d.width*(this.enhancementFeatureCount+1)+8*this.enhancementFeatureCount:d.width)),height:px(this.isPortraitV?(open?d.height*(this.enhancementFeatureCount+1)+8*this.enhancementFeatureCount:d.height):d.height),flexDirection:this.isPortraitV?'column':'row',flexShrink:0,transitionProperty:'width,height',transitionDuration:'320ms',transitionTimingFunction:'ease-out',marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px'}
+            return {width:px(this.isPortraitV?d.width:(open?d.width*(this.enhancementFeatureCount+1)+8*this.enhancementFeatureCount:d.width)),height:px(this.isPortraitV?(open?d.height*(this.enhancementFeatureCount+1)+8*this.enhancementFeatureCount:d.height):d.height),flexDirection:this.isPortraitV?'column':'row',flexShrink:0,transitionProperty:'width,height',transitionDuration:'350ms',transitionTimingFunction:'cubic-bezier(0.22,0.78,0.18,1)',marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px'}
         },
         sleepDescription(){return typeof SLEEP_WARNING!=='undefined'?SLEEP_WARNING:'启用=禁用原厂休眠，阻止自动降暗、息屏、Wi-Fi / 蓝牙休眠、系统深睡及休眠后的自动关机策略。'},
         sleepWarning(){return typeof SLEEP_WARNING_RED!=='undefined'?SLEEP_WARNING_RED:'持续运行可能增加耗电和发热，请关注电量与设备温度。'},
         sleepWarningStyle(){return {fontSize:px(Math.max(17,Math.min(23,this.sw/24))*0.75),lineHeight:px(Math.max(25,Math.min(34,this.sw/16))) }},
         temporarilyUnsupported(){return modelClass(this)==='D'},
         assistActionsStyle(){return {flexDirection:!this.isPortraitV&&this.sw>=650&&this.sh<=320?'row':'column',width:'100%'}},
-        assistButtonStyle(){const row=!this.isPortraitV&&this.sw>=650&&this.sh<=320;return {width:row?px(Math.min(174,Math.floor((this.sw-80)/2))):'100%',height:px(this.sh<=300?46:56),marginLeft:row?'5px':'0px',marginRight:row?'5px':'0px'}},
+        assistButtonStyle(){const row=!this.isPortraitV&&this.sw>=650&&this.sh<=320;return {width:row?px(Math.min(174,Math.floor((Math.min(this.sw-32,880)*0.54-44)/2))):'100%',height:px(this.sh<=300?46:56),marginLeft:row?'5px':'0px',marginRight:row?'5px':'0px'}},
         assistCompact(){return this.sh<=300&&this.sw<650},
-        assistDetailStyle(){return this.assistCompact?{margin:'1px'}:{}},
-        assistControlStyle(){return this.assistCompact?{padding:'2px 8px'}:{}},
+        assistDetailStyle(){
+            const row=!this.isPortraitV&&this.sw>=650,w=Math.min(this.sw-32,880)
+            return {width:px(row?Math.floor(w*0.43):Math.min(w,430)),margin:this.assistCompact?'2px':'6px',padding:this.assistCompact?'6px':'14px'}
+        },
+        assistControlStyle(){return {padding:this.assistCompact?'2px 8px':'10px',width:!this.isPortraitV&&this.sw>=650?'54%':'100%'}},
         assistHeaderStyle(){return this.assistCompact?{height:'40px'}:{}},
         assistClock(){const n=Math.max(0,this.assistRemaining||0);return Math.floor(n/60)+'分'+String(n%60).padStart(2,'0')+'秒'},
         assistBodyStyle(){return {width:px(Math.min(this.sw-32,880)),flexDirection:!this.isPortraitV&&this.sw>=650?'row':'column'}},
-        assistCodeStyle(){return {fontSize:px(Math.min(82,Math.max(36,(this.sw-64)/6.5)))}},
+        assistCodeStyle(){return {fontSize:px(Math.min(72,Math.max(28,(this.sw-86)/(!this.isPortraitV&&this.sw>=650?16:7))))}},
         assistRemainingStyle(){return {width:Math.min(100,Math.max(0,this.assistRemaining/72))+'%'}},
+        dialogAccent(){
+            if(['resetFailed','startupFailed','modelRisk','confirm'].includes(this.modal))return 'warningBar'
+            if(['unsupported','rebootChoice'].includes(this.modal))return 'amberBar'
+            return ''
+        },
+        coreTileStyle(){
+            const room=this.panelSize.height-120
+            return {height:px(Math.max(17,Math.min(36,Math.floor(room/this.coreRows.length)-3))),flexDirection:this.coreRows.length>2?'row':'column'}
+        },
+        gpuTileStyle(){return {height:px(Math.max(45,(parseInt(this.coreTileStyle.height)+3)*this.coreRows.length-3))}},
         coreRows(){
             const items=this.cores.length?this.cores:[0,1,2,3].map(id=>({id:String(id),ghz:'–'}))
             const rows=[]
@@ -155,28 +196,30 @@ export default {
         pxMotion(){return px(Math.max(52,Math.min(180,Math.round(this.sw*0.15))))},
         motionLaneStyle(){return {width:px(this.sw),height:px(Math.floor((this.sh-(this.sw>=650?84:this.sw>=440?114:148))/2))}},
         pageStyle(){return {width:px(this.sw),height:px(this.sh)}},
-        barStyle(){const inset=this.sh>this.sw?Math.round(this.sw*0.09):10;return {width:px(Math.max(0,this.sw-inset*2)),marginLeft:px(inset),height:px(this.headerHeight)}},
+        barStyle(){const inset=this.sh>this.sw?Math.round(this.sw*0.09):10;return {width:px(Math.max(0,this.sw-inset*2)),marginLeft:px(inset),height:px(this.headerHeight),justifyContent:this.headerBrandVisible?'space-between':'center'}},
         railStyle(){
-            const w=this.isPortraitV ? Math.min(500,this.sw-16) : this.sw-16
+            const w=this.isPortraitV?this.panelSize.width:this.sw-16
             const available=Math.max(0,this.sh-this.headerHeight-8)
             const h=this.isPortraitV?available:Math.min(310,available)
             return {width:px(w),height:px(h),left:px((this.sw-w)/2),top:px(this.headerHeight+(available-h)/2)}
         },
         stripStyle(){return {flexDirection:this.isPortraitV?'column':'row'}},
-        tapSize(){return {height:px(this.isPortraitV || this.sh>=280 ? 40 : 33)}},
+        tapSize(){return {height:px(this.isPortraitV?42:Math.max(27,Math.min(42,Math.floor((this.panelSize.height-113)/3))))}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
         sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='penTipInfo'||this.modal==='sleepInfo'||this.modal==='touchGainInfo'||this.modal==='touchGainSettings'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
-            if(this.modal==='rebootChoice')return {height:px(Math.max(144,Math.min(860,this.sh-112)))}
-            if(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))return {height:px(Math.min(160,Math.max(56,this.sh-(this.action==='reset'?180:110))))}
+            if(this.modal==='rebootChoice')return {height:px(Math.max(106,Math.min(300,this.sh-124)))}
+            if(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))return {height:px(Math.min(160,Math.max(56,this.sh-(this.action==='reset'?171:124))))}
             if(this.modal==='motionMenu')return {height:px(98)}
-            if(this.modal==='model')return {height:px(Math.min(this.sw<440?336:208,this.sh-74))}
+            if(this.modal==='model')return {height:px(Math.min(this.sw<440?336:218,this.sh-90))}
             if(this.modal==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
             if(this.modal==='silentInfo'||this.modal==='penTipInfo')return {height:px(Math.min(190,Math.max(110,this.sh-152)))}
-            if(this.modal==='sleepInfo')return {height:px(Math.min(220,Math.max(125,this.sh-152)))}
-            if(this.modal==='result')return {height:px(Math.min(96,Math.max(55,this.sh-158)))}
-            if(this.modal==='confirm' && this.action==='extreme')return {height:px(Math.min(124,this.sh-116))}
+            if(this.modal==='sleepInfo')return {height:px(Math.min(238,Math.max(80,this.sh-126)))}
+            if(this.modal==='startupFailed')return {height:px(Math.min(130,Math.max(32,this.sh-173)))}
+            if(this.modal==='touchGainInfo')return {height:px(Math.min(226,Math.max(70,this.sh-126)))}
+            if(this.modal==='result')return {height:px(Math.min(96,Math.max(38,this.sh-166)))}
+            if(this.modal==='confirm' && this.action==='extreme')return {height:px(Math.min(124,this.sh-124))}
             const space=this.sh- (this.modal==='layout'||this.modal==='wait'?85:125)
             const wanted=({layout:147,ann:250,note:130,result:95,confirm:62,wait:60,info:80})[this.modal]||80
             return {height:px(Math.min(wanted, Math.max(56,space)))}
@@ -185,7 +228,7 @@ export default {
     methods:{
         startupCharStyle(i,by){
             const g=this.startupGeometry,shown=this.startupCharsShown>i
-            return {fontSize:px((by?24:48)*g.s),lineHeight:px((by?34:60)*g.s),width:px((by?15:56)*g.s),height:px((by?40:60)*g.s),opacity:shown?1:0,transform:shown?'translateX(0px) translateY(0px)':'translateX('+px(-22*g.s)+') translateY('+px(-15*g.s)+')'}
+            return {fontSize:px((by?24:48)*g.s),lineHeight:px((by?34:60)*g.s),width:px((by?15:56)*g.s),height:px((by?40:60)*g.s),opacity:shown?1:0,transform:shown?'translateX(0px) translateY(0px)':'translateX('+px((by?4:9)*g.s)+') translateY('+px((by?9:22)*g.s)+')'}
         },
         clearStartupScreenTimers(){
             if(this._jobs)for(const key of Object.keys(this._jobs))if(key.indexOf('startupScreen')===0){clearTimeout(this._jobs[key]);delete this._jobs[key]}
@@ -235,9 +278,12 @@ export default {
             if(this._startupPulse&&!this._startupProgressTimer)this._startupPulse()
         },
         enhancementFeatureStyle(i){
-            const d=this.enhancementDimension,open=this.enhancementExpanded,visible=this.enhancementVisible>i
-            const axis=this.isPortraitV?'Y':'X'
-            return {width:px(d.width),height:px(d.height),marginRight:this.isPortraitV?'0px':'8px',marginBottom:this.isPortraitV?'8px':'0px',padding:this.isPortraitV?'6px 8px':'10px 8px',opacity:visible?1:0,transform:'translate'+axis+'('+(visible?0:-22)+'px)'}
+            const d=this.enhancementDimension,v=this.isPortraitV,wide=v&&this.sw>=312
+            const visible=this.enhancementVisible>i,axis=v?'Y':'X'
+            return {width:px(d.width),height:px(d.height),marginRight:v?'0px':'8px',marginBottom:v?'8px':'0px',
+                flexDirection:wide?'row':'column',padding:wide?(this.sw>=400?'14px 20px':'8px 10px'):v?'4px 6px':'10px 6px',
+                opacity:visible?1:0,transform:'translate'+axis+'('+px(visible?0:-16-i*8)+') scale('+(visible?1:0.91)+')',
+                transitionDelay:(visible?i*20:0)+'ms'}
         },
         noop(){},
         event(name,data){if(this._journal)this._journal.event(name,data)},
@@ -405,26 +451,28 @@ echo READY`
             this.later('motion',()=>{if(live()){this.motionShown=true;this.later('turn',()=>swing(true),100)}},40)
         },
         aboutStyle(name){
-            const stacked=this.isPortraitV || this.sw<480
-            if(name==='thanks')return stacked?{height:'220px',width:'100%',marginBottom:'16px'}:{height:px(Math.max(168,this.sh-69)),width:'312px',marginRight:'16px'}
-            const w=stacked?Math.min(476,this.sw-40):430
-            const scale=Math.min(1,w/295,(stacked?220:this.sh-74)/216)
-            if(scale>=1) return {}
-            const n=v=>px(v*scale)
-            const box={width:n(88),height:n(88)}
-            if(name==='aboutIcon')return {...box,marginRight:n(22)}
-            if(name==='aboutIconImg')return {...box,borderRadius:n(20)}
-            if(name==='aboutName')return {fontSize:n(39)}
-            if(name==='metaValue')return {fontSize:n(20)}
-            if(name==='metaItem')return {marginLeft:n(18),marginRight:n(18)}
-            return {marginTop:n(10)}
+            const v=this.isPortraitV, s=this.panelSize
+            const layoutH=v?546:s.height
+            if(name==='thanks')return v?{height:'268px',width:'100%',marginBottom:'14px'}:
+                {height:px(layoutH-24),width:px(Math.max(268,Math.min(340,(s.width*2+202)*0.45))),marginRight:'16px'}
+            const room=v?s.width-24:Math.max(296,s.width*2+202-380)
+            const scale=Math.min(1,room/310,(v?236:layoutH-28)/210)
+            const n=x=>px(x*scale)
+            if(name==='aboutIcon')return {width:n(78),height:n(78),marginRight:n(18)}
+            if(name==='aboutIconImg')return {width:n(78),height:n(78),borderRadius:n(18)}
+            if(name==='aboutName')return {fontSize:n(35)}
+            if(name==='aboutVer')return {fontSize:px(Math.max(11,14*scale))}
+            if(name==='metaValue')return {fontSize:n(18)}
+            if(name==='metaItem')return {marginLeft:n(16),marginRight:n(16)}
+            if(name==='aboutRepo')return {fontSize:px(Math.min(12,room/34))}
+            return {marginTop:n(12)}
         },
         cardStyle(i){
-            const portrait=this.isPortraitV, base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
-            const w=portrait? Math.min(500,this.sw-16) : (i===4?base*2+328:base)
-            const h=portrait? (i===4?620:260) : Math.min(310,Math.max(195,this.sh-45))
-            const flexDirection=i===4 && !portrait && this.sw>=480?'row':'column'
-            return {width:px(w),height:px(h),flexDirection,marginRight:portrait?'0px':'8px',marginBottom:portrait?'8px':'0px',opacity:this.shown>i?1:0.88,transform:this.shown>i?'translateY(0px)':'translateY(5px)'}
+            const v=this.isPortraitV,s=this.panelSize,about=i===4
+            return {width:px(about&&!v?s.width*2+202:s.width),height:px(about&&v?546:s.height),
+                flexDirection:about&&!v?'row':'column',marginRight:v?'0px':'8px',marginBottom:v?'8px':'0px',
+                padding:about?'12px':v?'16px':s.short?'9px 10px':'12px',opacity:this.shown>i?1:0.72,
+                transform:this.shown>i?'translateY(0px)':'translateY(16px)'}
         },
         later(name,fn,ms){
             if (!this._jobs || this.dead) return
