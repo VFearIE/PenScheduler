@@ -100,18 +100,23 @@ async function run(){
  p.closeSelectionBackdrop();assert.equal(p.modal,'');assert.equal(p._resetDue,0);await advance(190)
  p.show('modelRisk','机型取消');p.pendingModel='C';p._riskDue=time+5000;await advance(30)
  p.closeSelectionBackdrop();assert.equal(p.modal,'model');assert.equal(p.pendingModel,'');assert.equal(p._riskDue,0);await advance(220);p.dismiss();await advance(190)
- let noteResult=null;p._resolve=v=>{noteResult=v};p.show('note','取消上传');p.busy='upload';await advance(30)
- p.closeSelectionBackdrop();assert.equal(noteResult,false);assert.equal(p._resolve,null);assert.equal(p.modal,'');p.busy='';await advance(190)
- p.show('ann','公告取消');p.annIsNew=true;p.annLoading=false;await advance(30)
- p.closeSelectionBackdrop();assert.equal(p.modal,'');assert(p.annIsNew);await advance(190)
- p.show('ann','公告刷新');p.annLoading=true;await advance(30);p.closeSelectionBackdrop();assert.equal(p.modal,'ann');p.annLoading=false;p.dismiss();await advance(190)
+ let noteResult=null;const noteResolve=v=>{noteResult=v};p._resolve=noteResolve;p.show('note','取消上传');p.busy='upload';await advance(30)
+ assert(!p.selectionBackdropVisible);p.closeSelectionBackdrop();assert.equal(noteResult,null);assert.equal(p._resolve,noteResolve);assert.equal(p.modal,'note')
+ p.beginSelectionBackdrop(native(8,50));p.endSelectionBackdrop(native(9,51));p.clickSelectionBackdrop();assert.equal(p.modal,'note');assert.equal(noteResult,null)
+ p.finishNote(false);assert.equal(noteResult,false);assert.equal(p._resolve,null);assert.equal(p.modal,'');p.busy='';await advance(190)
+ for(const loading of [false,true]){
+  p.show('ann','公告保留');p.annIsNew=true;p.annLoading=loading;await advance(30)
+  assert(!p.selectionBackdropVisible);p.closeSelectionBackdrop();p.beginSelectionBackdrop(native(8,50));p.endSelectionBackdrop(native(9,51));p.clickSelectionBackdrop()
+  assert.equal(p.modal,'ann');assert(p.annIsNew);p.annLoading=false;p.dismiss();await advance(190)
+ }
+ assert(html.includes('@click="closeAnnouncement"'));assert(html.includes('@click="finishNote(false)"'));assert(html.includes('@click="finishNote(true)"'))
  for(const mode of ['silentInfo','sleepInfo','penTipInfo','touchGainInfo','wait','assistWait']){
   p.show(mode,'不可取消');await advance(30);assert(!p.selectionBackdropVisible);p.closeSelectionBackdrop();assert.equal(p.modal,mode);p.dismiss();await advance(190)
  }
  for(const state of ['_imeOverlay','_imeOpening','_uuid']){
   p.show('touchGainSettings','输入法');await advance(30);p[state]=true;p.closeSelectionBackdrop();assert.equal(p.modal,'touchGainSettings');p[state]=null;p.dismiss();await advance(190)
  }
- console.log('PASS cancellable popup matrix: confirm cancels only; model warning returns; upload resolver(false); announcement unread; reading/wait/IME blocked')
+ console.log('PASS cancellable popup matrix: other cancels retained; announcement/note ignore blank taps, original note cancel button resolves false; reading/wait/IME blocked')
  p.show('rebootChoice','重启');await advance(360);p.pickReboot('softReboot');await tick();assert.equal(p.popup.choice,'softReboot');p.confirmRebootChoice();await tick()
  assert.equal(p.modal,'confirm');assert.equal(p.popup.modal,'rebootChoice');assert.equal(p.popup.phase,'out');await advance(220);assert.equal(p.popup.action,'softReboot');assert.equal(p.popup.phase,'in')
  p.dismiss();p.show('wait','整理');await advance(220);assert.equal(p.popup.title,'整理');p.show('wait','上传');await tick();assert.equal(p.popup.phase,'out');p.show('result','完成');await advance(220);assert.equal(p.popup.title,'完成')

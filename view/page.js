@@ -95,8 +95,7 @@ export default {
         popupCancelAction(){
             return {layout:'dismiss',model:'dismiss',motionMenu:'dismiss',rebootChoice:'dismiss',
                 confirm:'dismiss',touchGainSettings:'dismiss',startupFailed:'dismiss',resetFailed:'dismiss',
-                info:'dismiss',unsupported:'dismiss',result:'dismiss',ann:'announcement',
-                note:'note',modelRisk:'modelRisk'}[this.popup.modal]||''
+                info:'dismiss',unsupported:'dismiss',result:'dismiss',modelRisk:'modelRisk'}[this.popup.modal]||''
         },
         selectionBackdropVisible(){return !!this.popupCancelAction},
         popupShell(){return this.popup.phase==='out'?'sheetOut':this.popup.phase==='in'?'entered':''},
