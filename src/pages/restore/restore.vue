@@ -70,9 +70,9 @@ printf '%s %s %s %s %s\\n' "$stamp" "$target" ${Number(after.intervalMs)} ${Numb
 }
 </script>
 <style lang="less" scoped>
-.restore {width:100%;height:100%;flex-direction:row;align-items:center;justify-content:center;background-color:#eef1e9;padding:20px;}
+.restore {width:100%;height:100%;flex-direction:row;align-items:center;justify-content:center;background-color:#edf2f9;padding:20px;}
 .restoreIcon {width:156px;height:156px;border-radius:37px;margin-right:30px;flex-shrink:0;}
 .restoreWords {justify-content:center;}
-.restoreTitle {font-size:32px;font-weight:bold;color:#192f25;margin-bottom:10px;}
-.restoreSubtitle {font-size:28px;color:#08664a;}
+.restoreTitle {font-size:32px;font-weight:bold;color:#17355a;margin-bottom:10px;}
+.restoreSubtitle {font-size:28px;color:#315da8;}
 </style>

@@ -24,17 +24,17 @@ export default { data() { return {mark,credits:[{name:'56dz',detail:'适配了X6
 </script>
 
 <style lang="less" scoped>
-.standalone {width:100%;height:100%;background-color:#eef1e9;}
+.standalone {width:100%;height:100%;background-color:#edf2f9;}
 .details {align-items:center;padding-top:24px;padding-bottom:24px;flex-shrink:0;}
 .mark {width:64px;height:64px;margin-bottom:8px;flex-shrink:0;}
-.name {font-size:26px;font-weight:bold;color:#192f25;}
-.line {margin-top:4px;font-size:14px;color:#08664a;}
-.creditsWindow {width:92%;max-width:560px;height:260px;margin-top:12px;background-color:#f1f4ed;border-radius:14px;flex-shrink:0;}
+.name {font-size:26px;font-weight:bold;color:#17355a;}
+.line {margin-top:4px;font-size:14px;color:#315da8;}
+.creditsWindow {width:92%;max-width:560px;height:260px;margin-top:12px;background-color:#f4f7fd;border-radius:14px;flex-shrink:0;}
 .creditsScroll {width:100%;flex:1;}
-.caption {margin:10px 12px;font-size:16px;font-weight:bold;color:#192f25;flex-shrink:0;}
+.caption {margin:10px 12px;font-size:16px;font-weight:bold;color:#17355a;flex-shrink:0;}
 .creditRow {margin:0px 10px 7px;padding:10px;background-color:#ffffff;border-radius:10px;flex-shrink:0;}
-.creditName {font-size:15px;font-weight:bold;color:#08664a;flex-shrink:0;}
-.contact {margin-top:12px;font-size:12px;color:#58695f;}
-.repo {margin-top:3px;font-size:12px;color:#194636;}
-.credit {font-size:13px;line-height:20px;margin-top:5px;color:#58695f;flex-shrink:0;}
+.creditName {font-size:15px;font-weight:bold;color:#17355a;flex-shrink:0;}
+.contact {margin-top:12px;font-size:12px;color:#526681;}
+.repo {margin-top:3px;font-size:12px;color:#254d89;}
+.credit {font-size:13px;line-height:20px;margin-top:5px;color:#4c6380;flex-shrink:0;}
 </style>

@@ -1,7 +1,7 @@
 <template>
 <div class="page" :style="pageStyle">
   <div class="bar" :style="barStyle">
-    <div class="row" :style="{display:headerBrandVisible?'flex':'none'}"><image class="brand" :src="aboutIcon"></image><text class="name">笔上调度</text></div>
+    <div class="row" :style="{display:headerBrandVisible?'flex':'none'}"><div class="brand"><div class="stroke short"></div><div class="stroke tall"></div><div class="stroke mid"></div></div><text class="name">笔上调度</text></div>
     <div v-if="sw > 760" class="row"><div class="navDot"></div><div class="navDash"></div><div class="navDot"></div><text class="hint">{{ isPortraitV ? '上下滑动浏览' : '左右滑动浏览' }}</text></div>
     <div class="headerStatus" :style="headerStatusStyle">
       <div class="row statusIcons">
