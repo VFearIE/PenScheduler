@@ -12,11 +12,15 @@ export default {
         RailMeter:{
             props:['ink','vertical'],
             render(h){
-                const v=this.vertical,i=this.ink
-                const track={position:'relative',flexShrink:0,width:v?'4px':'28px',height:v?'28px':'4px',borderRadius:'2px',backgroundColor:'#c6d3e6'}
-                const thumb={position:'absolute',top:'0px',left:'0px',borderRadius:'2px',backgroundColor:i.length===28?'#95abc9':'#315da8',
-                    width:v?'4px':i.length+'px',height:v?i.length+'px':'4px',transform:'translate'+(v?'Y':'X')+'('+i.position+'px)'}
-                return h('div',{style:track},[h('div',{style:thumb})])
+                const v=this.vertical,i=this.ink,axis=v?'Y':'X',span=v?24:28
+                const track={position:'relative',flexShrink:0,width:v?'4px':'28px',height:v?'24px':'4px',borderRadius:'2px',backgroundColor:'#c6d3e6'}
+                // A layout pass can clamp an in-flight overshoot on Falcon. Only transform during motion.
+                const base=i.rest+'px'
+                const slide={position:'absolute',top:'0px',left:'0px',width:v?'4px':base,height:v?base:'4px',
+                    overflow:'visible',transform:'translate'+axis+'('+i.position+'px)'}
+                const thumb={width:'100%',height:'100%',borderRadius:'2px',backgroundColor:i.rest===span?'#95abc9':'#315da8',
+                    transformOrigin:'0% 0%',transform:'scale'+axis+'('+(i.length/i.rest)+')'}
+                return h('div',{style:track},[h('div',{style:slide},[h('div',{style:thumb})])])
             }
         },
         RailSurface:{
@@ -51,7 +55,7 @@ export default {
             sceneX:0,sceneY:0,sceneShown:false,sceneSpring:false,
             motionStats:'',motionRates:'',motionShown:false,motionMode:0,motionX:0,motionY:0,
             pendingModel:'',riskLeft:5,modelMode:'auto',autoClass:'未知',modelTitle:'自动',
-            railInk:{position:0,length:12,pivot:0,zoom:1},
+            railInk:{position:0,rest:12,length:12,pivot:0,zoom:1},
             layoutMode:'auto', layoutLabel:'自动', layouts:MODES, isPortraitV:false,
             sw:936, sh:280, autoPortrait:false, shown:0, entered:false,
             touchGainEnabled:false,touchGainAvailable:false,touchGainState:'已关闭',touchGainSeen:false,touchGainInfoLeft:3,touchGainFactor:2.9,touchGainDraftTenths:29,touchGainFactorError:'',touchGainOff:typeof touchGainOffImg!=='undefined'?touchGainOffImg:'',touchGainOn:typeof touchGainOnImg!=='undefined'?touchGainOnImg:'',
@@ -286,6 +290,10 @@ export default {
             const h=this.isPortraitV?available:Math.min(310,available)
             return {width:px(w),height:px(h),left:px((this.sw-w)/2),top:px(this.headerHeight+(available-h)/2),flexDirection:this.isPortraitV?'column':'row'}
         },
+        railBox(){
+            const s=this.railStyle
+            return {width:s.width,height:s.height,flexShrink:0,flexDirection:s.flexDirection}
+        },
         stripStyle(){return this.isPortraitV?{flexDirection:'column',alignItems:'center'}:{flexDirection:'row'}},
         tapSize(){return {height:px(this.isPortraitV?42:Math.max(27,Math.min(42,Math.floor((this.panelSize.height-113)/3))))}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
@@ -325,7 +333,7 @@ export default {
                 const strip=this.$refs&&this.$refs.railSurface
                 const last=this._railSample
                 try{
-                    const rect=strip&&strip.$el&&dom.getComponentRect(strip.$el)
+                    const rect=strip&&dom.getComponentRect(strip)
                     const length=rect&&rect.size&&rect.size[s.axis==='y'?'height':'width']
                     if(rect&&rect.result!==false&&Number.isFinite(length)&&length>0&&!last.excess){
                         this.paintRail(s,last.offset,Math.round(length),true)
@@ -358,12 +366,15 @@ export default {
             // Keep the original thumb response. The surface uses the longer native excursion.
             const travel=Math.min(42,Math.max(12,Math.round(view*0.048)))
             const pressure=Math.min(1,distance/travel),compression=pressure*(2-pressure)
-            const normal=max?Math.max(10,Math.min(19,28*view/content)):28
+            const span=s.axis==='y'?24:28
+            const normal=max?Math.max(10,Math.min(19,28*view/content))*span/28:span
             const length=Math.round(normal*(1-0.31*compression))
             const ink=this.railInk
+            ink.rest=Math.round(normal)
             ink.length=length
-            ink.position=Math.round((28-length)*fraction*10)/10
-            ink.pivot=distance?(excess<0?view:max):0
+            ink.position=Math.round((span-length)*fraction*10)/10
+            // The transform belongs to the viewport, never the strip inside its native clip.
+            ink.pivot=excess<0?view:0
             // Smooth saturation; with full travel the contact edge still moves monotonically.
             const u=distance?Math.min(1,distance/Math.min(limit,view*0.22)):0
             ink.zoom=1+Math.round(940*u*(2-u))/10000

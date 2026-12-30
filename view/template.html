@@ -25,9 +25,11 @@
       </div>
     </div>
   </div>
-  <scroller class="rail" ref="mainRail" :key="railAxis" :style="railStyle" :scroll-direction="isPortraitV ? 'vertical' : 'horizontal'" :scrollable="railActive && railRange > 0" show-scrollbar="false"
+  <div class="railClip" :style="railStyle">
+    <rail-surface class="railStretch" :ink="railInk" :vertical="isPortraitV" :style="railBox">
+      <scroller class="rail" ref="mainRail" :key="railAxis" :style="railBox" :scroll-direction="isPortraitV ? 'vertical' : 'horizontal'" :scrollable="railActive && railRange > 0" show-scrollbar="false"
     :over-scroll="railPull" :over-fling="railFling" over-gravity="1600" :scroll-event-interval="12" offset-accuracy="1" @scroll="railEvents.move" @scrollend="railEvents.end">
-    <rail-surface ref="railSurface" class="strip" :ink="railInk" :vertical="isPortraitV" :style="stripStyle">
+    <div ref="railSurface" class="strip" :style="stripStyle">
       <div class="card" :style="cardStyle(0)">
         <div class="between"><div class="row"><image class="sectionIcon" :src="art.tools"></image><text class="caption">工具</text></div></div>
         <div class="between">
@@ -174,8 +176,10 @@
             <text class="aboutRepo" :style="aboutStyle('aboutRepo')">开源地址：github.com/VFearIE/PenScheduler</text>
         </div>
       </div>
+    </div>
+      </scroller>
     </rail-surface>
-  </scroller>
+  </div>
   <scroller v-if="modal === 'assist'" scroll-direction="vertical" show-scrollbar="true" class="assistRoot" :class="assistCompact ? 'assistCompact' : ''" :style="pageStyle">
     <div class="assistScrollContent">
     <div class="assistHead" :style="assistHeaderStyle"><div class="motionBack" @click="closeAssist"><text class="motionArrow">&lt;</text></div><text class="motionTitle">开发者协助远程</text></div>

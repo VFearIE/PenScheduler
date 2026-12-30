@@ -15,7 +15,7 @@ code=core+code[code.index('const px ='):code.index('        async monitor()')]+c
 code=code.replace('export default','const root=').replace('__VERSION__',json.loads(P('package.json').read_text())['version'])
 # Vue 3 preview of the Vue 2 render functions. Only the browser adapter reads DOM offsets.
 code=code.replace('render(h){','render(){const h=Vue.h;').replace('this.$slots.default)','this.$slots.default())')
-html=html.replace('@scroll="railEvents.move" @scrollend="railEvents.end"','').replace('<rail-surface ', '<div class="previewBox"><rail-surface ').replace('</rail-surface>','</rail-surface></div>')
+html=html.replace('@scroll="railEvents.move" @scrollend="railEvents.end"','').replace('<div ref="railSurface"', '<div class="previewBox"><div ref="railSurface"').replace('    </div>\n      </scroller>\n    </rail-surface>', '    </div></div>\n      </scroller>\n    </rail-surface>')
 vue=P('node_modules/vue/dist/vue.global.prod.js').read_text()
 # Derive the same PNG set as Falcon, including the small status icons.
 imports=re.findall(r"^import (\w+) from '\.\./\.\./\.\./(images/[^']+\.png)'",P('view/core.js').read_text(),re.M)

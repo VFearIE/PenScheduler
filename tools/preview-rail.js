@@ -18,7 +18,7 @@ function previewRail(vm){
         function listen(name,fn,passive=true){el.addEventListener(name,fn,{passive});off.push(()=>el.removeEventListener(name,fn))}
         function draw(){
             if(vm.railEvents!==s)return
-            box.style.transform=over?`translate${v?'Y':'X'}(${-over}px)`:'none'
+            strip.style.transform=over?`translate${v?'Y':'X'}(${-over}px)`:'none'
             s.move({contentOffset:{[s.axis]:projected()+over},contentSize:{[size]:extent()}})
         }
         function interrupt(){cancelAnimationFrame(frame);clearTimeout(quiet);frame=0}
@@ -89,7 +89,7 @@ function previewRail(vm){
         listen('touchend',end);listen('touchcancel',end)
         const observer=new ResizeObserver(()=>{interrupt();over=0;last=projected();velocity=0;draw()})
         observer.observe(strip);observer.observe(el);draw()
-        release=()=>{interrupt();observer.disconnect();off.forEach(fn=>fn());box.style.transform='none'}
+        release=()=>{interrupt();observer.disconnect();off.forEach(fn=>fn());strip.style.transform='none'}
     }
     const stop=vm.$watch('railEvents',bind,{flush:'post'})
     const hidden=()=>{vm.visible=!document.hidden}

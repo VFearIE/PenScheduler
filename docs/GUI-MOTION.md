@@ -21,7 +21,11 @@
 
 ## 首页主列表与迷你状态条
 
-`isPortraitV` 决定主轴和提示方向。横向占 28 × 4 px，竖向占 4 × 28 px。提示文字按标题栏剩余宽度显示，窄屏优先保留状态条和全部读数。状态分两行时仍用原有 51 px 栏高。
+`isPortraitV` 决定主轴和提示方向。横向占 28 × 4 px，竖向占 4 × 24 px。提示文字按标题栏剩余宽度显示，窄屏优先保留状态条和全部读数。状态分两行时仍用原有 51 px 栏高。
+
+Scroll Preview 3 将拉伸放在滚动窗口外。固定的 `railClip` 只裁切视口以外的画面。内部 `railStretch` 整体缩放原生 `rail` 和它的内容。`strip` 保持自然尺寸，避免首尾卡片超出内部绘制边界后被截掉。重排测量直接读取 `strip` 的元素引用。
+
+X7 Pro 上 `WXScrollView::relayout` 在重新计算位置后发现偏移改变时会调用 `abortAnimation`。因此同一布局下的滑块保持固定宽高，只由两层 transform 分别处理平移和压缩。松手后仍然使用原生 `overFling` 和 `scroll` 事件。触边距离受剩余速度影响，不保证每次达到上限。保留第二版正常滑行速度、原生回弹参数及 9.4% 拉伸上限。实机复测请在离边界尚有一段距离时松手，观察首尾卡片、越界持续时间及回位后点击。
 
 Falcon 的 `scroller` 文档列出 `scrollstart`、`scroll`、`scrollend` 及边界通知。这里用 `scroll` 获取位置，用 `scrollend` 清除临时变形。X7 Pro 与 P5 库的 `WXScroller::fireScrollEvent` 直接读取 `getScrollX/Y()`，左滑和上滑使偏移增加。`contentOffset.x/y` 与 `contentSize.width/height` 采用页面像素。内容尺寸取自内部视图，视口采用 `railStyle` 在同一轴的明确尺寸。未设置额外设计视口。原厂 Weex 编译器将属性转为 `overScroll`、`overFling`、`scrollEventInterval`、`offsetAccuracy`。本页请求 12 ms、1 px 采样，实际频率取决于设备。
 

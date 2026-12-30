@@ -8,7 +8,9 @@
 .readout {font-size:12px;color:#244776;font-weight:bold;}
 .battery {width:20px;height:10px;border-radius:3px;background-color:#c4cfdf;}
 .fill {height:100%;border-radius:3px;background-color:#198471;transition-property:width;transition-duration:360ms;transition-timing-function:ease-out;}
-.rail {position:absolute;}
+.railClip {position:absolute;overflow:hidden;}
+.railStretch {position:relative;flex-shrink:0;}
+.rail {position:absolute;left:0px;top:0px;}
 .strip {flex-direction:row;flex-shrink:0;}
 .card {flex-shrink:0;flex-direction:column;justify-content:space-between;background-color:#ffffff;padding:12px;border-radius:19px;transition-property:opacity,transform;transition-duration:340ms;transition-timing-function:cubic-bezier(0.22,0.78,0.18,1);}
 .hero {background-color:#214987;}
