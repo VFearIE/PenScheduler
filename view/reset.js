@@ -18,7 +18,7 @@ async function resetGpuReceipt(dir){
         // floor is no longer present; never guess and overwrite a foreign floor.
         const state=await load(dir,'smooth.state')
         if(!state)return true
-        const match=/^\d+-\d+ [ABC] (?:10|20|30|45|48|60) [01] (\d+) [01]$/.exec(state)
+        const match=/^\d+-\d+ [ABC] (?:10|20|30|40|45|48|50|60) [01] (\d+) [01]$/.exec(state)
         if(!match)return false
         const owned=Number(match[1])
         return await sh(`n=0; node=

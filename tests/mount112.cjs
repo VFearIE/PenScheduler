@@ -37,7 +37,7 @@ process.exit(9)
 for(const name of ['cat','mount','umount'])fs.writeFileSync(bin+'/'+name,mock,{mode:0o755})
 const source=fs.readFileSync('view/startup.js','utf8'),a=source.indexOf('async function syncCfgMount(dir,fps){'),b=source.indexOf('async function disableHold',a)
 const commands=[]
-const env={CFG_PATH:target,LEVELS:[10,20,30,45,48,60],quote:s=>"'"+String(s).replace(/'/g,"'\\''")+"'",sh:async command=>{
+const env={CFG_PATH:target,LEVELS:[10,20,30,40,50,60],SUPPORTED_LEVELS:[10,20,30,40,45,48,50,60],quote:s=>"'"+String(s).replace(/'/g,"'\\''")+"'",sh:async command=>{
  commands.push(command)
  const result=cp.spawnSync('/bin/sh',['-c',command],{encoding:'utf8',env:{...process.env,MOCK_ROOT:root,PATH:bin+':'+process.env.PATH}})
  if(result.error)throw result.error
@@ -52,7 +52,7 @@ function reset(){
  fs.writeFileSync(table,'1 0 0:1 / / rw - ext4 /dev/mock rw\n');fs.writeFileSync(trace,'')
 }
 function mounted(kind='own'){
- const from=kind==='own'?cfg:root+'/foreign';if(kind!=='own')fs.writeFileSync(from,'{"screen":{"fps_max":45},"foreign":true}')
+ const from=kind==='own'?cfg:root+'/foreign';if(kind!=='own')fs.writeFileSync(from,'{"screen":{"fps_max":40},"foreign":true}')
  fs.unlinkSync(target);fs.linkSync(from,target)
  fs.appendFileSync(table,'2 1 0:1 '+from+' '+target+' rw - ext4 /dev/mock rw\n')
 }
@@ -79,8 +79,8 @@ async function main(){
  assert.equal(await env.clear(dir),false);assert.equal(operations(),'')
  reset();assert.equal(await env.sync(dir,60),true);assert.equal(env.sync.lastResult,'own');assert.equal(operations(),'mount\n')
  assert.equal(JSON.parse(fs.readFileSync(target)).screen.fps_max,60);assert.equal(JSON.parse(fs.readFileSync(target)).preserved,'yes')
- assert.equal(await env.sync(dir,48),true);assert.equal(operations(),'mount\numount\nmount\n')
- assert.equal(JSON.parse(fs.readFileSync(target)).screen.fps_max,48)
+ assert.equal(await env.sync(dir,50),true);assert.equal(operations(),'mount\numount\nmount\n')
+ assert.equal(JSON.parse(fs.readFileSync(target)).screen.fps_max,50)
  assert.equal(await env.clear(dir),true);assert.equal(fs.readFileSync(target,'utf8'),baseline)
  reset();flag('mountlie');assert.equal(await env.sync(dir,60),false)
  reset();mounted();flag('umountlie');assert.equal(await env.sync(dir,60),false);assert.equal(operations(),'umount\n')

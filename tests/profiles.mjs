@@ -16,7 +16,7 @@ for (const [physical,width,height,direction,count] of cases){
     if(cmd.startsWith('cat /etc/'))return JSON.stringify({screen:{width,height,direction}})
     if(cmd.startsWith('head -1 /sys/class/drm'))return physical
     if(cmd.includes('/layout_mode'))return mode
-    if(cmd.includes('/target_fps'))return '48'
+    if(cmd.includes('/target_fps'))return '50'
     return ''
  }
  const env={statusSpeakerOffImg:'',statusSpeakerOnImg:'',statusSleepOffImg:'',statusSleepOnImg:'',statusTipOffImg:'',statusTipOnImg:'',setTimeout,clearTimeout,clearInterval,console:{warn(){}},aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',require:name=>{if(name==='bridge')return {Shell:{execAsync:async cmd=>({output:mock(cmd)})}};throw Error()},$dataDir:base+rel+'//data/'}
@@ -25,10 +25,10 @@ for (const [physical,width,height,direction,count] of cases){
  for(const [key,get] of Object.entries(env.page.computed))Object.defineProperty(p,key,{get})
  await env.page.mounted.call(p)
  assert.equal(env.safety().blocked,false);assert.equal(env.safety().cls,'A')
- assert.equal(p.ready,true);assert.equal(p.dir,base+rel+'/data');assert.equal(p.sw,width);assert.equal(p.sh,height);assert.equal(p.fps,48)
+ assert.equal(p.ready,true);assert.equal(p.dir,base+rel+'/data');assert.equal(p.sw,width);assert.equal(p.sh,height);assert.equal(p.fps,50)
  assert.equal(p.isPortraitV,mode==='auto'?height>width:mode==='portrait')
  if(mode==='portrait'||height>width){
-  p.dismiss();p.openReboot();assert.equal(p.modal,'rebootChoice');assert.equal(p.rebootChoice,'');const option=p.rebootOptionStyle,body=p.bodyStyle;assert(parseInt(option.height)>=64);assert(parseInt(option.height)*2+16<=parseInt(body.height)+1);assert(parseInt(body.height)+100<=height+20);p.dismiss();
+  p.dismiss();p.openReboot();assert.equal(p.modal,'rebootChoice');assert.equal(p.rebootChoice,'');const option=p.rebootOptionStyle,body=p.bodyStyle;assert(parseInt(option.height)>=64,JSON.stringify({physical,width,height,mode,option,body}));assert(parseInt(option.height)*2+16<=parseInt(body.height)+1);assert(parseInt(body.height)+100<=height+20);p.dismiss();
  }
  p.onUnload();n++
  }}

@@ -16,7 +16,7 @@ gpu_sync(){
     [ -x smooth.sh ] && [ ! -L smooth.sh ] && [ ! -L smooth.lock ] || return 0
     if [ "$(cat extreme_mode 2>/dev/null)" != 1 ]; then
         [ "$POLICY" = C ] || return 0
-        case "$(cat target_fps)" in 45|48|60) ;; *) return 0;; esac
+        case "$(cat target_fps)" in 40|45|48|50|60) ;; *) return 0;; esac
     fi
     if [ -f smooth.lock ] && [ -f gpu_session ] && read -r seen group < gpu_session && [ "$seen" = "$current" ] && [ "$group" = "$POLICY" ]; then
         (exec 8<smooth.lock && ! flock -n 8) && return 0
@@ -43,7 +43,7 @@ stamp() {
 target() {
     if [ "$POLICY" = S ]; then fps=0; return 0; fi
     fps=$(cat target_fps 2>/dev/null) || return 1
-    case "$fps" in 10|20|30|45|48|60) return 0;; *) return 1;; esac
+    case "$fps" in 10|20|30|40|45|48|50|60) return 0;; *) return 1;; esac
 }
 active() { [ ! -e "$D/reset.pending" ] && [ -x "$D/boot.sh" ] && { [ "$POLICY" = S ] || [ -f "$D/target_fps" ]; } && [ "$D/boot.sh" -ef "$0" ]; }
 restore_page() {

@@ -113,7 +113,7 @@ while [ ! -e "$D/reset.pending" ] && [ -f "$D/smooth.sh" ] && [ -f "$D/gpu_sessi
     floor=0
     if [ "$extreme" = 1 ]; then floor=$peak
     elif [ "$normal" = 1 ] && [ "$policy" = C ]; then
-        case "$level" in 60) floor=600000000;; 45|48) floor=400000000;; esac
+        case "$level" in 60) floor=600000000;; 40|45|48|50) floor=400000000;; esac
     fi
     state=
     IFS= read -r state 2>/dev/null < /tmp/.screen_state || :

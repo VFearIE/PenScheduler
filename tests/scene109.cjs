@@ -7,6 +7,8 @@ async function test(fps){
  vm.runInNewContext(code+`\nthis.initialize=initNativeSafety;this.safety=nativeSafety;sh=async c=>c===MOTION_SAMPLE?sample():reject();save=setLevel=smoothPolicy=setStartup=require=reject`,env)
  await env.initialize('RK3562_Y02_V0');assert.equal(env.safety().blocked,false)
  const p=Object.assign(env.app.data(),env.app.methods,{_jobs:{},ready:true,startupScreen:false,sw:960,sh:266,fps,savedFps:fps,appliedFps:fps,autoClass:'A'});for(const [k,get] of Object.entries(env.app.computed))Object.defineProperty(p,k,{get})
+ assert.deepEqual(Array.from(p.options.flat()),[60,50,40,30,20,10]);assert.equal(p.fpsTickCount,fps/5)
+ for(const [selected,count] of [[10,2],[20,4],[30,6],[40,8],[50,10],[60,12]]){p.selectedFps=selected;assert.equal(p.fpsTickCount,count)}p.selectedFps=0;assert.equal(p.fpsTickCount,fps/5)
  async function advance(ms){const limit=clock+ms;while(jobs.size){let [k,j]=[...jobs].sort((a,b)=>a[1].t-b[1].t)[0];if(j.t>limit)break;clock=j.t;if(j.period)j.t+=j.period;else jobs.delete(k);j.f();await Promise.resolve();await Promise.resolve()}clock=limit}
  const run=()=>{p.openMotion();assert.equal(p.modal,'motionMenu');p.launchMotion('scene')}
  const done=()=>{assert.equal(p.modal,'');assert(!p.sceneShown);assert.equal(jobs.size,0);assert.equal(bad,0);assert.deepEqual([p.fps,p.appliedFps,p.savedFps],[fps,fps,fps]);assert(p.available())}
@@ -16,4 +18,4 @@ async function test(fps){
  p.openMotion();p.launchMotion('motion');await advance(9100);assert.equal(p.modal,'motion');p.closeMotion();done()
  console.log('PASS',fps,'FPS, replay -> 8540ms auto-return, early exit, hide, slider loop, writes='+bad)
 }
-;(async()=>{for(const f of [10,20,30,45,48,60])await test(f)})().catch(e=>{console.error(e);process.exitCode=1})
+;(async()=>{for(const f of [10,20,30,40,50,60])await test(f)})().catch(e=>{console.error(e);process.exitCode=1})

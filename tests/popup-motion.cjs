@@ -46,12 +46,12 @@ async function run(){
   p.closeSelectionBackdrop();await advance(0);assert.equal(p.modal,'');assert.equal(p.popup.modal,mode);assert.equal(p.popup.phase,'out')
   p.closeSelectionBackdrop();await advance(189);assert.equal(p.popup.modal,mode);await advance(1);assert.equal(p.popup.modal,'');assert.equal(p.modelMode,'auto');assert.equal(p.layoutMode,'auto')
  }
- for(const mode of ['confirm','wait','modelRisk','note','resetFailed']){
+ for(const mode of ['wait','assistWait']){
   p.show(mode,'保持');await advance(30);p.closeSelectionBackdrop();assert.equal(p.modal,mode);p.dismiss();await advance(190)
  }
  p.show('model','忙碌');await advance(30);p.busy='model';p.closeSelectionBackdrop();assert.equal(p.modal,'model');p.busy='';p.dismiss();await advance(190)
  p.show('layout','切换');await advance(30);p.show('confirm','确认');p.closeSelectionBackdrop();assert.equal(p.modal,'confirm');await advance(220);assert.equal(p.popup.modal,'confirm');p.dismiss();await advance(190)
- console.log('PASS selection backdrop: layout/model animated exit, repeated clicks safe, panel stops propagation, protected dialogs/busy/transition unchanged')
+ console.log('PASS selection backdrop: layout/model animated exit, repeated clicks safe, panel isolated from backdrop sibling, wait/busy/transition protected')
  const point=(x,y)=>({touches:[{clientX:x,clientY:y}]})
  const ended=(x,y)=>({touches:[],changedTouches:[{clientX:x,clientY:y}]})
  for(const mode of ['layout','model']){
@@ -88,6 +88,30 @@ async function run(){
  p.dismiss();await advance(190)
  console.log('PASS actual Weex-compiled listeners accept Falcon plain changedTouches events; native drag and multitouch remain protected')
  console.log('PASS dedicated native backdrop touchend: both selection dialogs animate out, drag/cancel/multitouch/longpress/stale gestures/synthetic clicks suppressed; click-only fallback retained')
+ // Blank tap takes the cancellation branch, never confirm/save/read acknowledgement.
+ for(const mode of ['confirm','rebootChoice','motionMenu','touchGainSettings','startupFailed','resetFailed','info','unsupported','result']){
+  p.show(mode,'可关闭');await advance(30);assert(p.selectionBackdropVisible)
+  p.suppText='draft';p.touchGainDraftTenths=41;p.action='poweroff'
+  p.beginSelectionBackdrop(native(8,50));p.endSelectionBackdrop(native(9,51));await tick()
+  assert.equal(p.modal,'');assert.equal(p.popup.phase,'out');assert.equal(p.touchGainFactor,2.9)
+  await advance(190)
+ }
+ p.show('confirm','还原取消');p.action='reset';p.resetLeft=3;p._resetDue=time+3000;await advance(30)
+ p.closeSelectionBackdrop();assert.equal(p.modal,'');assert.equal(p._resetDue,0);await advance(190)
+ p.show('modelRisk','机型取消');p.pendingModel='C';p._riskDue=time+5000;await advance(30)
+ p.closeSelectionBackdrop();assert.equal(p.modal,'model');assert.equal(p.pendingModel,'');assert.equal(p._riskDue,0);await advance(220);p.dismiss();await advance(190)
+ let noteResult=null;p._resolve=v=>{noteResult=v};p.show('note','取消上传');p.busy='upload';await advance(30)
+ p.closeSelectionBackdrop();assert.equal(noteResult,false);assert.equal(p._resolve,null);assert.equal(p.modal,'');p.busy='';await advance(190)
+ p.show('ann','公告取消');p.annIsNew=true;p.annLoading=false;await advance(30)
+ p.closeSelectionBackdrop();assert.equal(p.modal,'');assert(p.annIsNew);await advance(190)
+ p.show('ann','公告刷新');p.annLoading=true;await advance(30);p.closeSelectionBackdrop();assert.equal(p.modal,'ann');p.annLoading=false;p.dismiss();await advance(190)
+ for(const mode of ['silentInfo','sleepInfo','penTipInfo','touchGainInfo','wait','assistWait']){
+  p.show(mode,'不可取消');await advance(30);assert(!p.selectionBackdropVisible);p.closeSelectionBackdrop();assert.equal(p.modal,mode);p.dismiss();await advance(190)
+ }
+ for(const state of ['_imeOverlay','_imeOpening','_uuid']){
+  p.show('touchGainSettings','输入法');await advance(30);p[state]=true;p.closeSelectionBackdrop();assert.equal(p.modal,'touchGainSettings');p[state]=null;p.dismiss();await advance(190)
+ }
+ console.log('PASS cancellable popup matrix: confirm cancels only; model warning returns; upload resolver(false); announcement unread; reading/wait/IME blocked')
  p.show('rebootChoice','重启');await advance(360);p.pickReboot('softReboot');await tick();assert.equal(p.popup.choice,'softReboot');p.confirmRebootChoice();await tick()
  assert.equal(p.modal,'confirm');assert.equal(p.popup.modal,'rebootChoice');assert.equal(p.popup.phase,'out');await advance(220);assert.equal(p.popup.action,'softReboot');assert.equal(p.popup.phase,'in')
  p.dismiss();p.show('wait','整理');await advance(220);assert.equal(p.popup.title,'整理');p.show('wait','上传');await tick();assert.equal(p.popup.phase,'out');p.show('result','完成');await advance(220);assert.equal(p.popup.title,'完成')

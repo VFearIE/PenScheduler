@@ -860,14 +860,14 @@ function parseReceipts(raw){
         if(matches){out.hook.matches=(out.hook.matches||0)+Number(matches[1]);file='';continue}
         const target=/^HOOK_TARGET=(data|other)$/.exec(line)
         if(target){out.hook.target_partition=target[1];file='';continue}
-        if(file==='target_fps' && /^(10|20|30|45|48|60)$/.test(line))out.settings.target_fps=Number(line)
+        if(file==='target_fps' && /^(10|20|30|40|45|48|50|60)$/.test(line))out.settings.target_fps=Number(line)
         if(file==='model_mode' && /^(auto|A|B|C|D)$/.test(line))out.settings.model_mode=line
         if(file==='layout_mode' && /^(auto|landscape|portrait)$/.test(line))out.settings.layout_mode=line
         if(file==='extreme_mode' && /^(0|1)$/.test(line))out.settings.extreme_mode=line==='1'
         let m
         if(file==='hold.status' && (m=/^(\d{1,7})-(\d{1,16}) ([01])$/.exec(line)) && runtimeNumber(m[1],4194304)!==null && runtimeNumber(m[2])!==null)out.receipts.hold={pid:Number(m[1]),start_ticks:Number(m[2]),ok:m[3]==='1'}
-        if(file==='smooth.state' && (m=/^(\d{1,7})-(\d{1,16}) ([ABC]) (10|20|30|45|48|60) ([01]) (\d{1,10}) ([01])$/.exec(line)) && runtimeNumber(m[1],4194304)!==null && runtimeNumber(m[2])!==null)out.receipts.smooth={pid:Number(m[1]),start_ticks:Number(m[2]),model:m[3],fps:Number(m[4]),extreme:m[5]==='1',actual:Number(m[6]),hot:m[7]==='1'}
-        if(['resume.pending','resume.ok'].includes(file) && (m=/^(\d{1,7})-(\d{1,16}) (10|20|30|45|48|60)(?: (\d{1,3}) (\d{1,3}))? [a-f0-9-]{36}$/.exec(line)) && runtimeNumber(m[1],4194304)!==null && runtimeNumber(m[2])!==null)out.receipts[file==='resume.ok'?'restore_ok':'restore_pending']={pid:Number(m[1]),start_ticks:Number(m[2]),fps:Number(m[3]),...(m[4]?{interval_ms:Number(m[4]),previous_fps:Number(m[5])}:{})}
+        if(file==='smooth.state' && (m=/^(\d{1,7})-(\d{1,16}) ([ABC]) (10|20|30|40|45|48|50|60) ([01]) (\d{1,10}) ([01])$/.exec(line)) && runtimeNumber(m[1],4194304)!==null && runtimeNumber(m[2])!==null)out.receipts.smooth={pid:Number(m[1]),start_ticks:Number(m[2]),model:m[3],fps:Number(m[4]),extreme:m[5]==='1',actual:Number(m[6]),hot:m[7]==='1'}
+        if(['resume.pending','resume.ok'].includes(file) && (m=/^(\d{1,7})-(\d{1,16}) (10|20|30|40|45|48|50|60)(?: (\d{1,3}) (\d{1,3}))? [a-f0-9-]{36}$/.exec(line)) && runtimeNumber(m[1],4194304)!==null && runtimeNumber(m[2])!==null)out.receipts[file==='resume.ok'?'restore_ok':'restore_pending']={pid:Number(m[1]),start_ticks:Number(m[2]),fps:Number(m[3]),...(m[4]?{interval_ms:Number(m[4]),previous_fps:Number(m[5])}:{})}
     }
     return out
 }
@@ -896,7 +896,7 @@ function parseHoldEvents(raw){
     for(const line of raw.split('\n')){
         const marker=/^EVENTS_SOURCE=(hold\.events(?:\.1)?)$/.exec(line)
         if(marker){source=marker[1];out.sources.push(source);continue}
-        const m=/^(\d{1,12}) (start|sleep|wake|resume-gap|desktop|apply-ok|apply-failed|stop) (none|\d{1,7}-\d{1,16}) (0|10|20|30|45|48|60)$/.exec(line)
+        const m=/^(\d{1,12}) (start|sleep|wake|resume-gap|desktop|apply-ok|apply-failed|stop) (none|\d{1,7}-\d{1,16}) (0|10|20|30|40|45|48|50|60)$/.exec(line)
         if(!m || !source)continue
         const event={at_s:Number(m[1]),name:m[2],fps:Number(m[4])}
         if(m[3]!=='none'){

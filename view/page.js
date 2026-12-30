@@ -92,7 +92,13 @@ export default {
             return this.modal+'/'+this.title
         },
         modalFrame(){return !!this.popup.modal&&this.popup.modal!=='assistWait'},
-        selectionBackdropVisible(){return ['layout','model'].includes(this.popup.modal)},
+        popupCancelAction(){
+            return {layout:'dismiss',model:'dismiss',motionMenu:'dismiss',rebootChoice:'dismiss',
+                confirm:'dismiss',touchGainSettings:'dismiss',startupFailed:'dismiss',resetFailed:'dismiss',
+                info:'dismiss',unsupported:'dismiss',result:'dismiss',ann:'announcement',
+                note:'note',modelRisk:'modelRisk'}[this.popup.modal]||''
+        },
+        selectionBackdropVisible(){return !!this.popupCancelAction},
         popupShell(){return this.popup.phase==='out'?'sheetOut':this.popup.phase==='in'?'entered':''},
         popupContent(){return this.popup.phase==='out'?'contentOut':this.popup.phase==='in'?'contentIn':''},
         popupVeil(){return this.popup.phase==='out'?'veilOut':this.popup.phase==='in'?'veilFull':''},
@@ -115,7 +121,7 @@ export default {
         startupVersion(){return 'Ver'+this.appVersion+' / '+String(this.release).split('-').map(v=>String(Number(v))).join('.')},
         startupStatus(){return parseFloat(this.stage)>=75?'马上就好':'正在读取数据'},
         desktopReloadWarning(){return DESKTOP_RELOAD_WARNING},
-        rebootOptionStyle(){const space=Math.max(126,Math.min(300,this.sh-124));return {height:px(Math.floor((space-16)/2)),marginBottom:'8px'}},
+        rebootOptionStyle(){const space=Math.max(126,Math.min(300,this.sh-124));return {height:px(Math.max(64,Math.floor((space-16)/2))),marginBottom:'8px'}},
         silentReadout(){return this.silentState==='已启用'?'启用':this.silentState==='已关闭'?'关闭':this.silentState==='暂不支持'?'不支持':'待确认'},
         sleepReadout(){
             const state=this.sleepNativeStatus
@@ -137,6 +143,7 @@ export default {
         headerStatusStyle(){return {flexDirection:this.headerTwoLines?'column':'row',alignItems:'center',justifyContent:'center'}},
         headerMetaStyle(){return {marginTop:this.headerTwoLines?'3px':'0px'}},
         touchGainFactorText(){return Number(this.touchGainFactor||2.9).toFixed(1)+'x'},
+        fpsTickCount(){return ({10:2,20:4,30:6,40:8,50:10,60:12})[this.selectedFps||this.fps]||0},
         headerStatusIconStyle(){const compact=this.sw<320&&this.enhancementFeatureCount>3;return {width:px(compact?14:16),height:px(compact?14:16),marginLeft:px(compact?2:this.sw<650?4:7),position:'relative'}},
         headerFpsStyle(){return {height:px(this.sw<650?22:25),lineHeight:px(this.sw<650?18:21),fontSize:px(this.sw<650?11:12),marginLeft:px(this.sw<650?6:10),paddingLeft:px(this.sw<650?7:9),paddingRight:px(this.sw<650?7:9)}},
         clockText(){const d=new Date(this.clockNow);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')},
@@ -300,7 +307,7 @@ export default {
         sheetStyle(){return {width:px(Math.min(this.frameAction==='extreme'?500:this.frameKind==='ann'?680:this.frameKind==='model'?488:this.frameKind==='modelRisk'?428:this.frameKind==='silentInfo'||this.frameKind==='penTipInfo'||this.frameKind==='sleepInfo'||this.frameKind==='touchGainInfo'||this.frameKind==='touchGainSettings'||this.frameKind==='rebootChoice'||(this.frameKind==='confirm'&&['reset','softReboot'].includes(this.frameAction))?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
-            if(this.frameKind==='rebootChoice')return {height:px(Math.max(106,Math.min(300,this.sh-124)))}
+            if(this.frameKind==='rebootChoice')return {height:px(Math.max(144,Math.min(300,this.sh-124)))}
             if(this.frameKind==='confirm'&&['reset','softReboot'].includes(this.frameAction))return {height:px(Math.min(160,Math.max(56,this.sh-(this.frameAction==='reset'?171:124))))}
             if(this.frameKind==='motionMenu')return {height:px(98)}
             if(this.frameKind==='model')return {height:px(Math.min(this.sw<440?336:218,this.sh-90))}
@@ -698,9 +705,17 @@ echo READY`
         },
         closeSelectionBackdrop(){
             this.cancelSelectionBackdrop()
-            if(this.dead||!this.visible||this.startupScreen||this.busy||this.pendingFps||this._resetRunning)return
-            if(!['layout','model'].includes(this.modal)||this.popup.modal!==this.modal||this.popup.phase!=='in')return
-            this.dismiss()
+            if(this.dead||!this.visible||this.startupScreen||this.pendingFps||this._resetRunning||this._popupCancelPending)return
+            if(this.popup.modal!==this.modal||this.popup.phase!=='in'||!this.popupCancelAction)return
+            // System text entry owns its close and confirmation flow.
+            if(this._uuid||this._imeOpening||this._imeOverlay)return
+            const action=this.popupCancelAction
+            // Upload preparation stays busy while awaiting the existing note resolver.
+            if(this.busy&&!(action==='note'&&this.busy==='upload'))return
+            if(action==='announcement'){if(!this.annLoading)this.dismiss();return}
+            if(action==='note'){this.finishNote(false);return}
+            if(action==='modelRisk'){this.cancelModelWarning();return}
+            if(action==='dismiss'){this.dismiss();return}
         },
         dismiss(){if(this.modal==='resetFailed')this._resetAuthorized=false;this.action='';this.modal='';this.entered=false;this.rebootChoice='';this._resetDue=0;if(this._jobs)clearTimeout(this._jobs.resetTimer)},
         openReboot(){if(this.available()){this.rebootChoice='';this.show('rebootChoice','选择重启方式')}},
@@ -1023,7 +1038,7 @@ echo READY`
             }
             const record=Number(await load(this.dir,'target_fps'))
             if(!live())return
-            this.savedFps=LEVELS.includes(record)?record:0
+            this.savedFps=SUPPORTED_LEVELS.includes(record)?record:0
             await this.readSilent()
             if(!live())return
             await this.readEnhancementSleep()
@@ -1038,9 +1053,9 @@ echo READY`
             if(typeof syncTouchGainBoot==='function'&&!this.resetBlocked)await syncTouchGainBoot(this.dir,(await load(this.dir,'touch_gain_mode'))==='1')
             if(!live())return
             const native=nativeClass(modelClass(this))?probeNativeFps():null
-            const actual=native && LEVELS.includes(native.fps)?native.fps:0
+            const actual=native && SUPPORTED_LEVELS.includes(native.fps)?native.fps:0
             if(nativeClass(modelClass(this)))this.appliedFps=actual
-            if(!this.resetBlocked && !nativeSafety().blocked && !this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=45 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
+            if(!this.resetBlocked && !nativeSafety().blocked && !this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=40 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
             if(!live())return
             this.fps=(!this.persistent && actual) || this.savedFps || this.fallback
             })()

@@ -49,7 +49,7 @@ assert(template.includes("resetLeft ? '我已知晓确认还原（'+resetLeft+'s
 assert(!styles.includes('backdrop-filter'));
 
 const source = (page.slice(page.indexOf('export default')).split('    methods:{')[0]+'    methods:{}\n}').replace(/^export default/m,'this.root=');
-const env = {px:n=>Math.round(n)+'px',ProbeDriver:{},APP_VERSION:'1.1.6',RELEASE:'test',LEVELS:[60,48,45,30,20,10],MODES:[],HINT:'',readings:()=>({b:{}}),modelClass:p=>p.modelMode === 'auto' ? p.autoClass : p.modelMode};
+const env = {px:n=>Math.round(n)+'px',ProbeDriver:{},APP_VERSION:'1.1.6',RELEASE:'test',LEVELS:[60,50,40,30,20,10],MODES:[],HINT:'',readings:()=>({b:{}}),modelClass:p=>p.modelMode === 'auto' ? p.autoClass : p.modelMode};
 for(const n of ['aboutIcon','speakerOpen','speakerMuted','sleepSunOn','sleepSunOff','enhancementChevron','penTipOn','penTipOff','statusSpeakerOff','statusSpeakerOn','statusSleepOff','statusSleepOn','statusTipOff','statusTipOn']) env[n+'Img']='';
 vm.runInNewContext(source,env);
 for (const [w,h] of [[480,480],[540,1168],[1000,300],[412,915],[1366,1024],[1920,1080],[240,240]]) {

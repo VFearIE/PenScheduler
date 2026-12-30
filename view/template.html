@@ -106,7 +106,7 @@
         <div class="between"><div class="row"><image class="sectionIcon" :src="art.gauge"></image><text class="caption fpsHeading">屏幕帧率</text></div><text class="small fpsHint">{{ retired ? retired + ' 已停适配' : '目标档位' }}</text></div>
         <div class="between">
           <div class="row"><text class="digits">{{ selectedFps || fps }}</text><text class="unit">FPS</text></div>
-          <div class="scale"><div v-for="n in 12" :key="n" class="tick" :class="n * 5 <= (selectedFps || fps) ? 'lit' : ''" :style="{height: (6+n*2)+'px',transitionDelay:(n*9)+'ms'}"></div></div>
+          <div class="scale"><div v-for="n in 12" :key="n" class="tick" :class="n <= fpsTickCount ? 'lit' : ''" :style="{height: (6+n*2)+'px',transitionDelay:(n*9)+'ms'}"></div></div>
         </div>
         <div v-for="(group,g) in options" :key="g" class="between">
           <div v-for="v in group" :key="v" class="chip" :class="(selectedFps || fps) === v ? 'selected' : ''" :style="tapSize" @click="pickFps(v)"><text class="chipLabel" :class="(selectedFps || fps) === v ? 'ink' : ''">{{ v }}</text></div>

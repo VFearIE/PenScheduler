@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 export TMPDIR=/tmp
+python3 tools/fps_rates_build.py
 if [ ! -f "${ASSIST_STAGE:-.build/assist}/assist-device" ] || [ tools/assist_device.c -nt "${ASSIST_STAGE:-.build/assist}/assist-device" ] || [ tools/assist_power.h -nt "${ASSIST_STAGE:-.build/assist}/assist-device" ] || [ tools/assist_power_profile.h -nt "${ASSIST_STAGE:-.build/assist}/assist-device" ] || [ tools/assist_transport.c -nt "${ASSIST_STAGE:-.build/assist}/assist-device" ] || [ tools/assist_transport_parent.h -nt "${ASSIST_STAGE:-.build/assist}/assist-device" ] || [ tools/assist_build.py -nt "${ASSIST_STAGE:-.build/assist}/assist-device" ]; then
     if [ "$(uname -m)" = aarch64 ] && command -v cc >/dev/null; then
         python3 tools/assist_build.py --cc cc --out "${ASSIST_STAGE:-.build/assist}"

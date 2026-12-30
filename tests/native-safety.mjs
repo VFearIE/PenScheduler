@@ -16,7 +16,7 @@ function harness(){
   let reply=`FALCON=${p5}\nMODULE=verified`, fps=30, probeOk=true
   const env={console,aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',require(name){
     if(name==='bridge')return {Shell:{execAsync:async cmd=>{calls.shell.push(cmd);return {output:typeof reply==='function'?await reply(cmd):reply}}}}
-    assert.equal(name,'fpsctl');calls.load++
+    assert.equal(name,'fpsctl_rates117');calls.load++
     return {probe(){calls.probe++;return JSON.stringify({ok:probeOk,fps,intervalMs:Math.floor(1000/fps),hasGetter:true})},setFps(f){calls.set.push(f);fps=f;return JSON.stringify({ok:true,fps:f})}}
   }}
   vm.runInNewContext(core+'\nthis.api={initNativeSafety,authorizeModelOverride,nativeSafety,nativeFailureMessage,detectModel,probeNativeFps,setNativeFps,setLevel,command:NATIVE_IDENTITY_CMD}',env)
@@ -66,11 +66,11 @@ function harness(){
     }else{
       assert.equal(h.calls.shell.length,0);assert.equal(h.calls.load,1)
       assert.equal(h.calls.probe,2);assert.deepEqual(h.calls.set,[60])
-      assert.equal(await h.setLevel(48,mode==='B'?'C':'B'),false,'native routes must match authorization')
+      assert.equal(await h.setLevel(50,mode==='B'?'C':'B'),false,'native routes must match authorization')
     }
     h.authorizeModelOverride('auto')
     const before={shell:h.calls.shell.length,load:h.calls.load,probe:h.calls.probe,set:h.calls.set.length}
-    for(const route of ['A','B','C','D'])assert.equal(await h.setLevel(48,route),false)
+    for(const route of ['A','B','C','D'])assert.equal(await h.setLevel(50,route),false)
     assert.equal(h.probeNativeFps(),null);assert.equal(h.nativeSafety().cls,'D')
     assert.deepEqual({shell:h.calls.shell.length,load:h.calls.load,probe:h.calls.probe,set:h.calls.set.length},before)
     h.authorizeModelOverride(mode);assert.equal(h.nativeSafety().blocked,false)
@@ -82,12 +82,12 @@ function harness(){
 {
   const h=harness(), s=await h.initNativeSafety('Almond_V0')
   assert.equal(s.allowed,true);assert.equal(s.blocked,false);assert.equal(h.calls.load,0)
-  for(const f of [10,20,30,45,48,60])assert.equal(await h.setLevel(f,'C'),true)
-  assert.equal(h.calls.load,1);assert.deepEqual(h.calls.set,[10,20,30,45,48,60])
+  for(const f of [10,20,30,40,50,60])assert.equal(await h.setLevel(f,'C'),true)
+  assert.equal(h.calls.load,1);assert.deepEqual(h.calls.set,[10,20,30,40,50,60])
   assert.equal(h.calls.shell.length,1)
   assert.equal(await h.setLevel(77,'C'),false)
-  assert.equal(await h.setLevel(45,'B'),false)
-  h.failProbe();assert.equal(await h.setLevel(45,'C'),false)
+  assert.equal(await h.setLevel(40,'B'),false)
+  h.failProbe();assert.equal(await h.setLevel(40,'C'),false)
   assert.equal(h.calls.set.length,6)
   await h.initNativeSafety('Cherry-3566_V0')
   assert.equal(h.probeNativeFps(),null);assert.equal(h.calls.probe,13)
@@ -117,7 +117,7 @@ function harness(){
   for(const [board,hash] of [['RK3562_Olive_V0',olive],['RK3562_Melon_V0',melon]]){
     const h=harness();h.reply(`FALCON=${hash}\nMODULE=verified`)
     assert.equal((await h.initNativeSafety(board)).allowed,true)
-    assert.equal(await h.setLevel(48,'B'),true)
+    assert.equal(await h.setLevel(50,'B'),true)
     h.reply(`FALCON=${p5}\nMODULE=verified`)
     assert.equal((await h.initNativeSafety(board)).allowed,true,'same-board runtime-compatible Falcon must be accepted')
     assert.equal(await h.setLevel(60,'B'),true)
@@ -186,6 +186,14 @@ function harness(){
       fs.copyFileSync(source,module);fs.writeFileSync(maps,line(lib)+line(module))
       result=run();assert.equal(result.status,0,result.stderr)
     }
+    const rates=path.join(d,'lib/libjsapi_fpsctl_rates117_321.so')
+    const ratesBytes=fs.readFileSync('src/libs/arm64/libjsapi_fpsctl_rates117.so')
+    fs.writeFileSync(module,packaged);fs.writeFileSync(rates,ratesBytes);fs.writeFileSync(maps,line(lib)+line(module)+line(rates))
+    result=run();assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/MODULE=verified/)
+    const brokenRates=Buffer.from(ratesBytes);brokenRates[0xadc]^=1;fs.writeFileSync(rates,brokenRates)
+    result=run();assert.notEqual(result.status,0);assert.match(result.stdout,/MODULE=unknown/)
+    fs.unlinkSync(rates)
+    console.log('PASS old+new rate modules coexist under exact code identities; altered new code rejected')
     console.log('PASS actual identity shell: maps/inodes, replaced/deleted Falcon, stale modules; shipped/SONAME-patched accepted, changed code denied')
   }finally{fs.rmSync(d,{recursive:true,force:true})}
 }

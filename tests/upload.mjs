@@ -29,7 +29,7 @@ async function test(reject){
    if(cmd.includes('/proc/84/stat'))return `84 (miniapp) S 0 0 0 0 0 0 0 0 0 0 ${[100,130,160,250][i++]} 3 0 0 0 0 1 0 80`
    if(cmd.includes('=DT='))return '=DT=\nRockchip Unknown\n=COMPAT=\nrockchip,rk9999\n=OEM=\nSample\n=HWV=\nFUTURE_Atlas9_V4\n=KERNEL=\n5.10.160\n=FB=\n280,936\n=PANEL=\npanel-test\n=MODE=\nmode: "280x936": 60 30000 280 340 342 422 936 1166 1168 1182'
    if(cmd.startsWith('for f in /sys/kernel/debug/dri/'))return 'mode: "280x936": 60 30000\n280x936'
-   if(cmd.startsWith('for f in /etc/miniapp/'))return '"width":936\n"height":280\n"direction":270\nTARGET=48\nMOUNT=0'
+   if(cmd.startsWith('for f in /etc/miniapp/'))return '"width":936\n"height":280\n"direction":270\nTARGET=50\nMOUNT=0'
    if(cmd.includes('/cpu/present')&&!cmd.includes('FRAME_THREADS'))return 'FUTURE_Atlas9_V4\nOK=1\nCPU=0-3\nMAX=1800000\nFALCON=1\nDBG=1'
    if(cmd.includes('FW1='))return 'FW1=1.2.3\nFW2=Linux\nFW3=5.10.160\nMEMFREE=1234\nSWAP=0\nAPP_COUNT=12\nINIT_VER=31'
    if(cmd.includes('FRAME_THREADS'))return 'THREADS=42\nFRAME_THREADS=3\nFALCON=1\nMALI=0\nWLD=0\nHAS_DRM_FD=1\nCURFREQ=900000\nGPU_FREQ=320000000\nTEMP=42000'
@@ -41,14 +41,14 @@ async function test(reject){
  vm.runInNewContext(source+'\nthis.initialize=initNativeSafety;this.safety=nativeSafety',env)
  await env.initialize('RK3562_Y02_V0')
  assert.equal(env.safety().blocked,false)
- const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},dir:'/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/data',ready:true,startupScreen:false,fps:48,autoClass:'A'})
+ const p=Object.assign(env.page.data(),env.page.methods,{_jobs:{},dir:'/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/data',ready:true,startupScreen:false,fps:50,autoClass:'A'})
  try{
  const pending=p.doUploadLog()
  for(let n=0;n<350&&p.modal!=='note';n++)await sleep(30)
  assert.equal(p.modal,'note');assert(!posted);assert.equal(p.driveOn,false)
  p.finishNote(true);await pending
  assert.deepEqual(errors,[]);assert(seen);assert.equal(posted.hardware.board,'FUTURE_Atlas9_V4');assert.equal(posted.system.firmware,'1.2.3 | Linux');assert.equal(posted.system.mem_available_kb,1234);assert.equal(posted.app.gpu_cur_freq,320000000);assert.equal(posted.engine.falcon_size,10559696);assert.equal(posted.engine.has_setrender_route,true)
- assert.deepEqual(levels,[10,60,48]);assert.equal(posted.fps.probe.ok,true)
+ assert.deepEqual(levels,[10,60,50]);assert.equal(posted.fps.probe.ok,true)
  assert.equal(posted.fps.probe.ratio,3);assert.equal(posted.fps.probe.effective,!reject)
  assert.equal(posted.engine.setrender_ok,!reject);assert.equal(posted.fps.restore_accepted,!reject)
  if(reject)assert.equal(posted.fps.probe.referenceOnly,true)

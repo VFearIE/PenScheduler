@@ -21,7 +21,7 @@ function harness(records,{active=false,allowNative=false,failSave=''}={}){
   },
   $dataDir:dir,require(name){
    loads.push(name)
-   if(name==='fpsctl'){
+   if(name==='fpsctl_rates117'){
     assert.equal(allowNative,true,'D automatic startup must never require fpsctl')
     return {probe(){native.probe++;return JSON.stringify({ok:true,fps})},setFps(f){native.set.push(f);fps=f;return JSON.stringify({ok:true,fps})}}
    }
@@ -60,7 +60,7 @@ function harness(records,{active=false,allowNative=false,failSave=''}={}){
  return {env,p,commands,loads,mutations,writes,native,checks,async mount(){await env.page.mounted.call(p);p.dismiss()},async close(){p.onUnload();if(p._journal)await p._journal.flush()}}
 }
 function untouched(h,label){
- assert.equal(h.loads.includes('fpsctl'),false,label+' native load')
+ assert.equal(h.loads.includes('fpsctl_rates117'),false,label+' native load')
  assert.equal(h.native.probe,0,label+' native probe');assert.deepEqual(h.native.set,[],label+' native set')
  assert.deepEqual(h.mutations,[],label+' render/hold/GPU mutation')
  assert.equal(h.commands.some(c=>c.includes('FALCON=')),false,label+' unnecessary native identity discovery')
@@ -73,7 +73,7 @@ async function unsupported(h){
  for(const cls of ['A','B','C','D'])assert.equal(await env.api.setLevel(60,cls),false)
  untouched(h,'D startup')
  const before={fps:p.fps,saved:p.savedFps,applied:p.appliedFps,persistent:p.persistent,writes:h.writes.length}
- await p.pickFps(48);assert.equal(p.fps,before.fps);assert.equal(p.savedFps,before.saved);assert.equal(p.appliedFps,before.applied)
+ await p.pickFps(50);assert.equal(p.fps,before.fps);assert.equal(p.savedFps,before.saved);assert.equal(p.appliedFps,before.applied)
  p.dismiss();p.toggleExtreme();assert.equal(p.extreme,false);p.dismiss()
  // Enabling hold must be disabled; the inherited active hold must not be restarted.
  if(!p.persistent){await p.togglePersist();assert.equal(p.persistent,false);p.dismiss()}
@@ -131,7 +131,7 @@ for(const mode of ['A','B','C']){
   await h.mount();assert.equal(h.p.autoClass,'D');assert.equal(h.env.api.modelClass(h.p),mode)
   assert.equal(h.p.temporarilyUnsupported,false);assert.equal(h.env.api.nativeSafety().override,true)
   assert.equal(h.env.api.nativeSafety().blocked,false);assert.deepEqual(h.writes,[],'previously confirmed route must survive restart')
-  assert.equal(h.loads.includes('fpsctl'),mode!=='A');assert.deepEqual(h.native.set,[]);assert.deepEqual(h.mutations,[])
+  assert.equal(h.loads.includes('fpsctl_rates117'),mode!=='A');assert.deepEqual(h.native.set,[]);assert.deepEqual(h.mutations,[])
  }finally{await h.close()}
  console.log(`PASS previously confirmed ${mode} survives mounted startup; no repeat migration or frame/GPU/hold writes`)
 }
