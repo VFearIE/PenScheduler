@@ -13,12 +13,15 @@ core+="\nconst MOTION_SAMPLE='',sh=async()=>'',parseMotionSample=()=>({rate:'',s
 core+=code[code.index('const ProbeDriver='):code.index('const px =')]
 code=core+code[code.index('const px ='):code.index('        async monitor()')]+code[code.index('        // selectedFps'):code.index('        stopDrive()')]+code[code.index('        askConfirm('):code.index('        runConfirmed()')]
 code=code.replace('export default','const root=').replace('__VERSION__',json.loads(P('package.json').read_text())['version'])
+# Vue 3 preview of the Vue 2 render functions. Only the browser adapter reads DOM offsets.
+code=code.replace('render(h){','render(){const h=Vue.h;').replace('this.$slots.default)','this.$slots.default())')
+html=html.replace('@scroll="railEvents.move" @scrollend="railEvents.end"','').replace('<rail-surface ', '<div class="previewBox"><rail-surface ').replace('</rail-surface>','</rail-surface></div>')
 vue=P('node_modules/vue/dist/vue.global.prod.js').read_text()
 # Derive the same PNG set as Falcon, including the small status icons.
 imports=re.findall(r"^import (\w+) from '\.\./\.\./\.\./(images/[^']+\.png)'",P('view/core.js').read_text(),re.M)
 extras=''.join('const '+name+'='+json.dumps('data:image/png;base64,'+base64.b64encode(P(path).read_bytes()).decode())+';' for name,path in imports)
 preview='''<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GUI Preview · 笔上调度 · 离线交互演示</title><style>
-*{box-sizing:border-box}body{margin:0;background:#edf2f9;font:14px/1.25 system-ui,sans-serif}img{flex-shrink:0}div,scroller{display:flex;flex-direction:column;flex-shrink:0}span{display:block}scroller{display:block;overflow:auto;scrollbar-width:none}.strip{width:max-content}.vertical .strip{width:100%}.body,.thanksScroll{min-height:0}.thanksScroll{height:0}.assistControl{align-self:center}.horizontal{overflow-y:hidden}.vertical{overflow-x:hidden}.btn,.chip,.choice,.feature,.input,.silentSwitch{cursor:pointer;user-select:none}.mask{z-index:5}.dismissShield{z-index:6}.body{overflow-wrap:anywhere}.desc{white-space:pre-wrap}
+*{box-sizing:border-box}body{margin:0;background:#edf2f9;font:14px/1.25 system-ui,sans-serif}img{flex-shrink:0}div,scroller{display:flex;flex-direction:column;flex-shrink:0}span{display:block}scroller{display:block;overflow:auto;scrollbar-width:none}.rail{overscroll-behavior:contain;overflow-anchor:none}.horizontal .previewBox{width:max-content}.previewBox{overflow:clip}.rail[scrollable="false"]{overflow:hidden}.strip{width:max-content}.vertical .strip{width:100%}.body,.thanksScroll{min-height:0}.thanksScroll{height:0}.assistControl{align-self:center}.horizontal{overflow-y:hidden}.vertical{overflow-x:hidden}.btn,.chip,.choice,.feature,.input,.silentSwitch{cursor:pointer;user-select:none}.mask{z-index:5}.dismissShield{z-index:6}.body{overflow-wrap:anywhere}.desc{white-space:pre-wrap}
 '''+css+'''\n@media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-width:320px){.name,.readout{font-size:11px}.brand{display:none}.divider{margin:0 4px}}
 </style><div id="root"></div><script>'''+vue+'''</script><script>
 '''+extras+code+'''
@@ -46,8 +49,9 @@ preview='''<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="view
         this.autoClass=detectModel('RK3562_Melon_V0');this.applyModel('auto')
         this.gpuMHz='600';this.cores=Array.from({length:4},(_,id)=>({id,ghz:'1.80'}));this.battery={capacity:84,temp:25,voltage:'4.36',current:-321}
         addEventListener('resize',()=>this.reflow(innerWidth,innerHeight));for(let i=0;i<5;i++)this.later('step'+i,()=>this.shown=i+1,50+i*52)
-        const rail=document.querySelector('.rail');rail.addEventListener('wheel',e=>{if(!this.isPortraitV)rail.scrollLeft+=e.deltaY})
-    }
-};root.template='''+json.dumps(html,ensure_ascii=False)+''';window.panel=Vue.createApp(root).mount('#root')</script></html>'''
+        this._unbindRail=previewRail(this)
+    },
+    beforeUnmount(){if(this._unbindRail)this._unbindRail()}
+};\n'''+P('tools/preview-rail.js').read_text()+'''\nroot.template='''+json.dumps(html,ensure_ascii=False)+''';window.panel=Vue.createApp(root).mount('#root')</script></html>'''
 assert 'UPLOAD_SECRET' not in preview and 'execAsync' not in preview
 P('preview.html').write_text(preview)

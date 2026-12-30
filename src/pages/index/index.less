@@ -9,7 +9,7 @@
 .battery {width:20px;height:10px;border-radius:3px;background-color:#c4cfdf;}
 .fill {height:100%;border-radius:3px;background-color:#198471;transition-property:width;transition-duration:360ms;transition-timing-function:ease-out;}
 .rail {position:absolute;}
-.strip {flex-direction:row;}
+.strip {flex-direction:row;flex-shrink:0;}
 .card {flex-shrink:0;flex-direction:column;justify-content:space-between;background-color:#ffffff;padding:12px;border-radius:19px;transition-property:opacity,transform;transition-duration:340ms;transition-timing-function:cubic-bezier(0.22,0.78,0.18,1);}
 .hero {background-color:#214987;}
 .caption {font-size:16px;line-height:21px;font-weight:bold;color:#132c51;flex-shrink:0;}
@@ -306,8 +306,7 @@ opacity:1;transform:translateX(0px);}
 .startupProgress {background-color:#ebf0f9;flex-shrink:0;overflow:hidden;}
 .startupProgressBar {height:100%;background-color:#315da8;border-radius:5px;transition-property:width;transition-duration:210ms;transition-timing-function:cubic-bezier(0.22,0.78,0.18,1);}
 .startupStatus {color:#7b8593;flex-shrink:0;}
-.navDot {width:4px;height:4px;border-radius:2px;background-color:#b8c6da;}
-.navDash {width:14px;height:4px;border-radius:2px;background-color:#315da8;margin-left:3px;margin-right:3px;}
+.railHint {flex-shrink:0;align-items:center;}
 .sectionIcon {width:19px;height:19px;margin-right:5px;flex-shrink:0;}
 .pickerLines {align-items:center;}
 .pickerIcon {width:21px;height:21px;margin-right:6px;flex-shrink:0;}

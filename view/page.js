@@ -7,7 +7,27 @@ const ProbeDriver={
 }
 const px = n => Math.round(n)+'px'
 export default {
-    components:{ProbeDriver},
+    components:{
+        ProbeDriver,
+        RailMeter:{
+            props:['ink','vertical'],
+            render(h){
+                const v=this.vertical,i=this.ink
+                const track={position:'relative',flexShrink:0,width:v?'4px':'28px',height:v?'28px':'4px',borderRadius:'2px',backgroundColor:'#c6d3e6'}
+                const thumb={position:'absolute',top:'0px',left:'0px',borderRadius:'2px',backgroundColor:i.length===28?'#95abc9':'#315da8',
+                    width:v?'4px':i.length+'px',height:v?i.length+'px':'4px',transform:'translate'+(v?'Y':'X')+'('+i.position+'px)'}
+                return h('div',{style:track},[h('div',{style:thumb})])
+            }
+        },
+        RailSurface:{
+            props:['ink','vertical'],
+            render(h){
+                const v=this.vertical,i=this.ink,origin=i.pivot+'px'
+                const style={transformOrigin:v?'50% '+origin:origin+' 50%',transform:'scale'+(v?'Y':'X')+'('+i.zoom+')'}
+                return h('div',{style},this.$slots.default)
+            }
+        }
+    },
     data() {
         return {
             dir:'', ready:false, initError:'', _initFailed:false, _startupCancelled:false, _startupToken:0, visible:true, dead:false, session:0, polling:false, clockNow:Math.floor(Date.now()/60000)*60000,
@@ -31,6 +51,7 @@ export default {
             sceneX:0,sceneY:0,sceneShown:false,sceneSpring:false,
             motionStats:'',motionRates:'',motionShown:false,motionMode:0,motionX:0,motionY:0,
             pendingModel:'',riskLeft:5,modelMode:'auto',autoClass:'未知',modelTitle:'自动',
+            railInk:{position:0,length:12,pivot:0,zoom:1},
             layoutMode:'auto', layoutLabel:'自动', layouts:MODES, isPortraitV:false,
             sw:936, sh:280, autoPortrait:false, shown:0, entered:false,
             touchGainEnabled:false,touchGainAvailable:false,touchGainState:'已关闭',touchGainSeen:false,touchGainInfoLeft:3,touchGainFactor:2.9,touchGainDraftTenths:29,touchGainFactorError:'',touchGainOff:typeof touchGainOffImg!=='undefined'?touchGainOffImg:'',touchGainOn:typeof touchGainOnImg!=='undefined'?touchGainOnImg:'',
@@ -51,6 +72,7 @@ export default {
         }
     },
     watch:{
+        railEvents(){this.alignRail()},
         popupRequest(){this.syncPopup()},
         visible(value){if(!value)this.clearPopup()},
         dead(value){if(value)this.clearPopup()},
@@ -101,7 +123,10 @@ export default {
         statusBarStacked(){return this.sw<650},
         headerHeight(){return this.statusBarStacked?51:37},
         headerBrandVisible(){return this.sw*(this.sh>this.sw?0.82:1)>=462},
-        headerTwoLines(){return this.sw*(this.sh>this.sw?0.82:1)<335},
+        headerTwoLines(){
+            const free=parseInt(this.barStyle.width)-(this.headerBrandVisible?108:0)
+            return this.statusBarStacked&&free<(this.isPortraitV?390:416)
+        },
         headerReadoutStyle(){return {fontSize:px(this.sw<490?11:13),marginLeft:px(this.sw<490?5:8)}},
         headerBatteryStyle(){return {width:px(this.sw<490?17:22)}},
         headerStatusStyle(){return {flexDirection:this.headerTwoLines?'column':'row',alignItems:'center',justifyContent:'center'}},
@@ -223,11 +248,35 @@ export default {
             const base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
             return this.isPortraitV?Math.min(500,this.sw-16):base*2+328
         },
+        railHintText(){
+            const free=parseInt(this.barStyle.width)-(this.headerBrandVisible?108:0)-(this.headerTwoLines?218:this.sw>=650?392:366)
+            return free>=(this.isPortraitV?108:132)
+        },
+        railHintStyle(){return {marginRight:this.headerBrandVisible?'0px':'8px'}},
+        railAxis(){return this.isPortraitV?'y':'x'},
+        railActive(){return this.visible&&!this.dead&&!this.startupScreen&&!this.modal&&!this.popup.modal},
+        railViewport(){return parseInt(this.railStyle[this.isPortraitV?'height':'width'])},
+        railContent(){
+            const dim=this.isPortraitV?'height':'width',gap=this.isPortraitV?'marginBottom':'marginRight'
+            const span=s=>parseInt(s[dim])+parseInt(s[gap])
+            return 4*span(this.cardStyle(0))+span(this.enhancementWrapStyle)+span(this.cardStyle(4))
+        },
+        railRange(){return Math.max(0,this.railContent-this.railViewport)},
+        railLimit(){return this.railRange&&this.railViewport>0?Math.min(42,Math.max(12,Math.round(this.railViewport*0.048))):0},
+        railPull(){return px(this.railActive?this.railLimit:0)},
+        railFling(){return px(this.railActive?this.railLimit*0.72:0)},
+        railEvents(){
+            // A different axis, geometry or lifecycle invalidates callbacks held by the old view.
+            const state={axis:this.railAxis,active:this.railActive,view:this.railViewport,content:this.railContent,phase:this.enhancementAnimation}
+            state.move=e=>this.readRail(state,e,false)
+            state.end=e=>this.readRail(state,e,true)
+            return state
+        },
         railStyle(){
             const w=this.isPortraitV?Math.max(this.panelSize.width,this.aboutWidth):this.sw-16
             const available=Math.max(0,this.sh-this.headerHeight-8)
             const h=this.isPortraitV?available:Math.min(310,available)
-            return {width:px(w),height:px(h),left:px((this.sw-w)/2),top:px(this.headerHeight+(available-h)/2)}
+            return {width:px(w),height:px(h),left:px((this.sw-w)/2),top:px(this.headerHeight+(available-h)/2),flexDirection:this.isPortraitV?'column':'row'}
         },
         stripStyle(){return this.isPortraitV?{flexDirection:'column',alignItems:'center'}:{flexDirection:'row'}},
         tapSize(){return {height:px(this.isPortraitV?42:Math.max(27,Math.min(42,Math.floor((this.panelSize.height-113)/3))))}},
@@ -252,6 +301,61 @@ export default {
         }
     },
     methods:{
+        alignRail(){
+            const s=this.railEvents,old=this._railSample
+            const continuing=old&&old.axis===s.axis
+            const offset=continuing?old.offset:0
+            if(this._jobs){clearTimeout(this._jobs.railLayout);delete this._jobs.railLayout}
+            const dom=this.$page&&this.$page.$dom
+            const resizing=continuing&&s.active&&s.phase!=='idle'&&dom&&typeof dom.getComponentRect==='function'
+            this.paintRail(s,offset,resizing?old.content:s.content,true)
+            if(!resizing)return
+            // A stationary finger need not generate scroll events during a layout transition.
+            let remaining=9
+            const sample=()=>{
+                if(s!==this.railEvents||!this.railActive||this.dead)return
+                const strip=this.$refs&&this.$refs.railSurface
+                const last=this._railSample
+                try{
+                    const rect=strip&&strip.$el&&dom.getComponentRect(strip.$el)
+                    const length=rect&&rect.size&&rect.size[s.axis==='y'?'height':'width']
+                    if(rect&&rect.result!==false&&Number.isFinite(length)&&length>0&&!last.excess){
+                        this.paintRail(s,last.offset,Math.round(length),true)
+                    }
+                }catch(_){return}
+                if(--remaining>0)this.later('railLayout',sample,40)
+            }
+            this.later('railLayout',sample,32)
+        },
+        readRail(s,e,ended){
+            if(s!==this.railEvents||this.dead)return
+            const payload=e&&e.contentOffset?e:e&&e.data
+            const value=payload&&payload.contentOffset&&payload.contentOffset[s.axis]
+            const size=payload&&payload.contentSize&&payload.contentSize[s.axis==='y'?'height':'width']
+            const last=this._railSample
+            if(!Number.isFinite(value)&&!ended)return
+            const measured=Number.isFinite(size)&&size>0
+            // During a width/height transition use the inner view's current length, not its target.
+            const length=measured?size:last&&last.axis===s.axis?last.content:s.content
+            const raw=Number.isFinite(value)?value:last&&last.axis===s.axis?last.offset:0
+            this.paintRail(s,raw,length,ended||!s.active)
+        },
+        paintRail(s,raw,content,settled){
+            const view=s.view,max=view>0?Math.max(0,content-view):0
+            const offset=Math.min(max,Math.max(0,raw)),fraction=max?offset/max:0
+            const excess=max&&!settled?raw-offset:0
+            this._railSample={axis:s.axis,raw,content,offset,fraction,excess}
+            // Only the native overshoot drives deformation. Anchor opposite the contacted edge.
+            const limit=this.railLimit,distance=Math.min(Math.abs(excess),limit)
+            const pressure=limit?distance/limit:0,compression=pressure*(2-pressure)
+            const normal=max?Math.max(10,Math.min(19,28*view/content)):28
+            const length=Math.round(normal*(1-0.31*compression))
+            const ink=this.railInk
+            ink.length=length
+            ink.position=Math.round((28-length)*fraction*10)/10
+            ink.pivot=distance?(excess<0?view:max):0
+            ink.zoom=distance?1+Math.round(10000*Math.min(0.044,distance*(0.82-0.12*pressure)/view))/10000:1
+        },
         // The visible frame survives dismissal. Its timer never writes a business field.
         clearPopup(){
             this._selectionBackdropTouch=null
