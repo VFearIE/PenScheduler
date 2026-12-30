@@ -37,8 +37,8 @@ async function run(){
   await advance(0);assert.equal(p.popupShell,'sheetOut');assert.equal(p.popupContent,'contentOut');assert.equal(p.popupVeil,'veilOut')
   await advance(189);assert.equal(p.popup.modal,mode);await advance(1);assert.equal(p.popup.modal,'');p.modal='';await tick()
  }
- assert.match(html,/:key="popup.modal"[^>]*@click.stop="noop"/)
- assert.match(html,/v-if="selectionBackdropVisible"[^>]*class="selectionBackdrop"[^>]*@touchend.stop="endSelectionBackdrop"[^>]*@click.stop="clickSelectionBackdrop"/)
+ assert.match(html,/:key="popup.modal"[^>]*@click="noop"/)
+ assert.match(html,/v-if="selectionBackdropVisible"[^>]*class="selectionBackdrop"[^>]*@touchend="endSelectionBackdrop"[^>]*@click="clickSelectionBackdrop"/)
  assert.match(style,/\.selectionBackdrop\s*\{[^}]*position:absolute[^}]*z-index:0/)
  assert.match(style,/\.sheet\s*\{[^}]*position:relative[^}]*z-index:1/)
  for(const mode of ['layout','model']){
@@ -67,6 +67,26 @@ async function run(){
  p.beginSelectionBackdrop(point(1,1));p.visible=false;await tick();assert.equal(p._selectionBackdropTouch,null);p.visible=true;await advance(30);p.endSelectionBackdrop(ended(1,1));assert.equal(p.modal,'layout');p.dismiss();await advance(190)
  p.show('model','跨框');await advance(30);p.beginSelectionBackdrop(point(1,1));p.show('layout','下一框');await advance(220);p.endSelectionBackdrop(ended(1,1));assert.equal(p.modal,'layout');p.dismiss();await advance(190)
  p.show('layout','点击兼容');await advance(30);await advance(450);p.clickSelectionBackdrop();await tick();assert.equal(p.modal,'');assert.equal(p.popup.phase,'out');await advance(190)
+ const native=(x,y,count=1)=>({type:'touchstart',changedTouches:Array.from({length:count},(_,identifier)=>({identifier,pageX:x,pageY:y,screenX:x,screenY:y}))})
+ const compiler=require('aiot-vue-cli/cli-libs/vue/packages/weex-template-compiler')
+ const actual=compiler.compile('<div'+html.split('v-if="selectionBackdropVisible"')[1].split('></div>')[0]+vEnd())
+ function vEnd(){return '></div>'}
+ assert.deepEqual(actual.errors,[])
+ assert(!actual.render.includes('stopPropagation'),'native callbacks must not unconditionally invoke browser Event methods')
+ for(const mode of ['layout','model']){
+  p.show(mode,'原厂changedTouches');await advance(30)
+  const context={pageStyle:p.pageStyle,_c:(tag,data)=>data}
+  for(const key of ['beginSelectionBackdrop','moveSelectionBackdrop','endSelectionBackdrop','cancelSelectionBackdrop','clickSelectionBackdrop'])context[key]=p[key]
+  const vnode=Function(actual.render).call(context)
+  vnode.on.touchstart(native(10,120));vnode.on.touchend({...native(11,121),type:'touchend'});await tick()
+  assert.equal(p.modal,'');assert.equal(p.popup.phase,'out');await advance(190)
+ }
+ p.show('layout','原厂拖动');await advance(30)
+ p.beginSelectionBackdrop(native(1,1));p.moveSelectionBackdrop(native(30,1));p.endSelectionBackdrop(native(30,1));assert.equal(p.modal,'layout')
+ p.beginSelectionBackdrop(native(1,1,2));p.endSelectionBackdrop(native(1,1));assert.equal(p.modal,'layout')
+ p.beginSelectionBackdrop(native(1,1));p.moveSelectionBackdrop(native(1,1,2));p.endSelectionBackdrop(native(1,1));assert.equal(p.modal,'layout')
+ p.dismiss();await advance(190)
+ console.log('PASS actual Weex-compiled listeners accept Falcon plain changedTouches events; native drag and multitouch remain protected')
  console.log('PASS dedicated native backdrop touchend: both selection dialogs animate out, drag/cancel/multitouch/longpress/stale gestures/synthetic clicks suppressed; click-only fallback retained')
  p.show('rebootChoice','重启');await advance(360);p.pickReboot('softReboot');await tick();assert.equal(p.popup.choice,'softReboot');p.confirmRebootChoice();await tick()
  assert.equal(p.modal,'confirm');assert.equal(p.popup.modal,'rebootChoice');assert.equal(p.popup.phase,'out');await advance(220);assert.equal(p.popup.action,'softReboot');assert.equal(p.popup.phase,'in')

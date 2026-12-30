@@ -679,11 +679,11 @@ echo READY`
         },
         beginSelectionBackdrop(event){
             this._selectionBackdropIgnoreClickUntil=0
-            this._selectionBackdropTouch={modal:this.modal,epoch:this.popup.epoch,point:this.selectionBackdropPoint(event),at:Date.now(),moved:!!(event&&event.touches&&event.touches.length>1)}
+            this._selectionBackdropTouch={modal:this.modal,epoch:this.popup.epoch,point:this.selectionBackdropPoint(event),at:Date.now(),moved:!!(event&&((event.touches&&event.touches.length>1)||(event.changedTouches&&event.changedTouches.length>1)))}
         },
         moveSelectionBackdrop(event){
             const gesture=this._selectionBackdropTouch,point=this.selectionBackdropPoint(event)
-            if(gesture&&(!gesture.point||!point||Math.abs(point.x-gesture.point.x)>12||Math.abs(point.y-gesture.point.y)>12))gesture.moved=true
+            if(gesture&&((event&&event.changedTouches&&event.changedTouches.length>1)||(event&&event.touches&&event.touches.length>1)||!gesture.point||!point||Math.abs(point.x-gesture.point.x)>12||Math.abs(point.y-gesture.point.y)>12))gesture.moved=true
         },
         cancelSelectionBackdrop(){this._selectionBackdropTouch=null;this._selectionBackdropIgnoreClickUntil=Date.now()+450},
         clickSelectionBackdrop(){if(Date.now()<(this._selectionBackdropIgnoreClickUntil||0))return;this.closeSelectionBackdrop()},
