@@ -940,7 +940,7 @@ export async function collectRuntimeInfo(read,dir='',active=()=>true,budget=2500
     return out
 }
 
-// Audio diagnostics 1.1.3: fixed read-only sources, bounded shell and allowlist parser.
+// Audio diagnostics: fixed read-only sources, bounded shell and privacy-filtered parsing.
 const AUDIO_LIMITS={budget_ms:2000,command_seconds:1,raw_bytes:49152,json_bytes:20000,cards:8,controls:64,controls_per_card:16,candidates:16,amps:8}
 const AUDIO_GROUPS=['identity','cards','pcm','controls','app','owners','amplifiers','headphone','helper']
 function audioText(value,max=120){
@@ -1073,24 +1073,24 @@ function audioParse(raw,out){
     out.controls=out.controls.filter((control,index,list)=>list.slice(0,index).filter(x=>x.card===control.card).length<16)
     if(!out.candidates.length)audioReject(out,'control_missing_or_unreadable')
     if(out.cards.some(c=>c.readable===false))audioReject(out,'access_denied')
-    const first=out.identity.compatible[0],trustedAW=['rockchip,rk3562-y02-v10','rockchip,rk3562-y02-1-v10','rockchip,rk3566-almond-v2'].includes(first)
-    out.identity.board_policy=trustedAW?'known_aw':first==='rockchip,rk3562-orange-v10'?'known_rk817':'unrecognized'
-    if(out.identity.board_policy==='unrecognized'){audioReject(out,'unknown_board');audioReject(out,'not_selected_by_trusted_profile')}
+    // Product names are identity evidence, never diagnostic admission rules.
+    // This bounded collector observes control shape; topology and actual support
+    // remain the native helper's responsibility, independently of UI snapshots.
+    out.identity.board_policy='capability-discovery'
     const amps=out.candidates.filter(c=>c.name==='aw_dev_0_switch')
+    const hasIndependentAmp=out.cards.some(c=>c.id==='rockchipaw883xx')||amps.length>0
     for(const c of out.candidates){
         const cardInfo=out.cards.find(x=>x.index===c.card)
         if(!out.identity.compatible_complete)c.rejection_reasons.push('identity_incomplete')
-        if(out.identity.board_policy==='unrecognized')c.rejection_reasons.push('board_not_allowlisted')
         if(!c.read_complete||c.numid===null)c.rejection_reasons.push('control_read_incomplete')
         if(!cardInfo||!cardInfo.id)c.rejection_reasons.push('card_id_unavailable')
         if(!c.access||!c.access.includes('r')||!c.access.includes('w'))c.rejection_reasons.push('control_access_unverified')
         if(c.name==='aw_dev_0_switch'){
-            if(!trustedAW)c.rejection_reasons.push('aw_board_not_allowlisted')
             if(cardInfo&&cardInfo.id!=='rockchipaw883xx')c.rejection_reasons.push('aw_card_id_mismatch')
             if(c.type!=='ENUMERATED'||c.count!==1||c.items!==2||c.item_names.length!==2||c.item_names[0].index!==0||c.item_names[0].name!=='Disable'||c.item_names[1].index!==1||c.item_names[1].name!=='Enable')c.rejection_reasons.push('aw_control_shape_mismatch')
             if(amps.length>1){c.rejection_reasons.push('multiple_amp_candidates');c.rejection_reasons.push('ambiguous')}
         }else{
-            if(trustedAW)c.rejection_reasons.push('shared_route_forbidden_on_aw_board')
+            if(hasIndependentAmp)c.rejection_reasons.push('shared_route_forbidden_with_independent_amp')
             c.rejection_reasons.push('native_route_validation_required')
         }
         if(c.locked===true)c.rejection_reasons.push('locked_owner_unverified')

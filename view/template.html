@@ -251,8 +251,8 @@
         </div>
       </div>
     </div>
-  <div class="mask" :class="popupVeil" :style="pageStyle" v-if="!startupScreen && modalFrame" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="noop">
-    <div class="sheet" :key="popup.modal" :style="sheetStyle" :class="popupShell">
+  <div class="mask" :class="popupVeil" :style="pageStyle" v-if="!startupScreen && modalFrame" @touchstart.stop="noop" @touchmove.stop="noop" @touchend.stop="noop" @click.stop="closeSelectionBackdrop">
+    <div class="sheet" :key="popup.modal" :style="sheetStyle" :class="popupShell" @click.stop="noop">
       <div class="sheetContent" :class="popupContent">
       <div v-if="popup.modal === 'result'" class="verdict" :class="checkState === 'yes' ? 'verdictYes' : (checkState === 'no' ? 'verdictNo' : 'verdictUnknown')">
         <text class="verdictText" :style="{fontSize: sw < 280 ? '19px' : '23px'}">{{ popup.title }}</text>

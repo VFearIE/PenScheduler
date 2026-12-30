@@ -37,6 +37,19 @@ async function run(){
   await advance(0);assert.equal(p.popupShell,'sheetOut');assert.equal(p.popupContent,'contentOut');assert.equal(p.popupVeil,'veilOut')
   await advance(189);assert.equal(p.popup.modal,mode);await advance(1);assert.equal(p.popup.modal,'');p.modal='';await tick()
  }
+ assert.match(html,/:key="popup.modal"[^>]*@click.stop="noop"/)
+ assert.match(html,/v-if="!startupScreen && modalFrame"[^>]*@click.stop="closeSelectionBackdrop"/)
+ for(const mode of ['layout','model']){
+  p.show(mode,'选择');await advance(30);p.modelMode='auto';p.layoutMode='auto'
+  p.closeSelectionBackdrop();await advance(0);assert.equal(p.modal,'');assert.equal(p.popup.modal,mode);assert.equal(p.popup.phase,'out')
+  p.closeSelectionBackdrop();await advance(189);assert.equal(p.popup.modal,mode);await advance(1);assert.equal(p.popup.modal,'');assert.equal(p.modelMode,'auto');assert.equal(p.layoutMode,'auto')
+ }
+ for(const mode of ['confirm','wait','modelRisk','note','resetFailed']){
+  p.show(mode,'保持');await advance(30);p.closeSelectionBackdrop();assert.equal(p.modal,mode);p.dismiss();await advance(190)
+ }
+ p.show('model','忙碌');await advance(30);p.busy='model';p.closeSelectionBackdrop();assert.equal(p.modal,'model');p.busy='';p.dismiss();await advance(190)
+ p.show('layout','切换');await advance(30);p.show('confirm','确认');p.closeSelectionBackdrop();assert.equal(p.modal,'confirm');await advance(220);assert.equal(p.popup.modal,'confirm');p.dismiss();await advance(190)
+ console.log('PASS selection backdrop: layout/model animated exit, repeated clicks safe, panel stops propagation, protected dialogs/busy/transition unchanged')
  p.show('rebootChoice','重启');await advance(360);p.pickReboot('softReboot');await tick();assert.equal(p.popup.choice,'softReboot');p.confirmRebootChoice();await tick()
  assert.equal(p.modal,'confirm');assert.equal(p.popup.modal,'rebootChoice');assert.equal(p.popup.phase,'out');await advance(220);assert.equal(p.popup.action,'softReboot');assert.equal(p.popup.phase,'in')
  p.dismiss();p.show('wait','整理');await advance(220);assert.equal(p.popup.title,'整理');p.show('wait','上传');await tick();assert.equal(p.popup.phase,'out');p.show('result','完成');await advance(220);assert.equal(p.popup.title,'完成')

@@ -542,6 +542,11 @@ echo READY`
             this.title=title;this.message=message||'';this.modal=type;this.entered=false
             this.later('sheet',()=>{this.entered=true},30)
         },
+        closeSelectionBackdrop(){
+            if(this.dead||!this.visible||this.startupScreen||this.busy||this.pendingFps||this._resetRunning)return
+            if(!['layout','model'].includes(this.modal)||this.popup.modal!==this.modal||this.popup.phase!=='in')return
+            this.dismiss()
+        },
         dismiss(){if(this.modal==='resetFailed')this._resetAuthorized=false;this.action='';this.modal='';this.entered=false;this.rebootChoice='';this._resetDue=0;if(this._jobs)clearTimeout(this._jobs.resetTimer)},
         openReboot(){if(this.available()){this.rebootChoice='';this.show('rebootChoice','选择重启方式')}},
         pickReboot(choice){if(this.modal==='rebootChoice'&&!this.busy&&this.visible&&!this.dead&&['softReboot','reboot'].includes(choice))this.rebootChoice=choice},
