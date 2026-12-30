@@ -43,13 +43,32 @@ export default {
             pendingFps:0, selectedFps:0, pickRevision:0, appliedFps:0, savedFps:0, retired:'', hasHook:false,
             extreme:false,gpuMax:0,persistent:false, persistState:'读取中', persistNote:'点击开关更改启动设置',
             gpuMHz:'–',cores:[], battery:readings('').b, metrics:[{k:'temp',t:'温度',u:'℃'},{k:'voltage',t:'电压',u:'V'},{k:'current',t:'电流',u:'mA'}],
+            popup:{modal:'',phase:'idle',epoch:0,action:'',title:'',message:'',busy:'',choice:''},
             busy:'', flash:'', modal:'', title:'', message:'', action:'',
             checkState:'unknown', checkBadge:'', t10:'–', t60:'–', ratio:'–', driveOn:false,driveFlip:false,stage:'8%',
             annTime:'',annText:'',annLoading:false,annIsNew:false,annError:'',autoChecked:false,
             uploadText:HINT, suppText:'',imeHint:'',restoreError:false
         }
     },
+    watch:{
+        popupRequest(){this.syncPopup()},
+        visible(value){if(!value)this.clearPopup()},
+        dead(value){if(value)this.clearPopup()},
+        startupScreen(value){if(value)this.clearPopup()},
+        message(value){if(this.popup.modal===this.modal&&this.popup.phase!=='out')this.popup.message=value},
+        rebootChoice(value){if(this.popup.modal===this.modal&&this.popup.phase!=='out')this.popup.choice=value}
+    },
     computed:{
+        popupRequest(){
+            if(!this.visible||this.dead||this.startupScreen||!this.modal)return ''
+            if(this.modal==='assist')return this.assistBusy?'assistWait/'+this.assistBusy:''
+            if(['motion','scene','internalDebug'].includes(this.modal))return ''
+            return this.modal+'/'+this.title
+        },
+        modalFrame(){return !!this.popup.modal&&this.popup.modal!=='assistWait'},
+        popupShell(){return this.popup.phase==='out'?'sheetOut':this.popup.phase==='in'?'entered':''},
+        popupContent(){return this.popup.phase==='out'?'contentOut':this.popup.phase==='in'?'contentIn':''},
+        popupVeil(){return this.popup.phase==='out'?'veilOut':this.popup.phase==='in'?'veilFull':''},
         startupGeometry(){
             const w=Math.max(200,this.sw),h=Math.max(200,this.sh),stacked=w<650||h>w*1.15
             const scale=stacked?Math.min(1.35,(w-32)/340,(h-52)/390):Math.min(1.35,(w-64)/650,(h-52)/210)
@@ -174,9 +193,11 @@ export default {
         assistBodyStyle(){return {width:px(Math.min(this.sw-32,880)),flexDirection:!this.isPortraitV&&this.sw>=650?'row':'column'}},
         assistCodeStyle(){return {fontSize:px(Math.min(72,Math.max(28,(this.sw-86)/(!this.isPortraitV&&this.sw>=650?16:7))))}},
         assistRemainingStyle(){return {width:Math.min(100,Math.max(0,this.assistRemaining/72))+'%'}},
+        frameKind(){return this.popup.modal||this.modal},
+        frameAction(){return this.popup.modal?this.popup.action:this.action},
         dialogAccent(){
-            if(['resetFailed','startupFailed','modelRisk','confirm'].includes(this.modal))return 'warningBar'
-            if(['unsupported','rebootChoice'].includes(this.modal))return 'amberBar'
+            if(['resetFailed','startupFailed','modelRisk','confirm'].includes(this.frameKind))return 'warningBar'
+            if(['unsupported','rebootChoice'].includes(this.frameKind))return 'amberBar'
             return ''
         },
         coreTileStyle(){
@@ -197,35 +218,72 @@ export default {
         motionLaneStyle(){return {width:px(this.sw),height:px(Math.floor((this.sh-(this.sw>=650?84:this.sw>=440?114:148))/2))}},
         pageStyle(){return {width:px(this.sw),height:px(this.sh)}},
         barStyle(){const inset=this.sh>this.sw?Math.round(this.sw*0.09):10;return {width:px(Math.max(0,this.sw-inset*2)),marginLeft:px(inset),height:px(this.headerHeight),justifyContent:this.headerBrandVisible?'space-between':'center'}},
+        aboutWidth(){
+            const base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
+            return this.isPortraitV?Math.min(500,this.sw-16):base*2+328
+        },
         railStyle(){
-            const w=this.isPortraitV?this.panelSize.width:this.sw-16
+            const w=this.isPortraitV?Math.max(this.panelSize.width,this.aboutWidth):this.sw-16
             const available=Math.max(0,this.sh-this.headerHeight-8)
             const h=this.isPortraitV?available:Math.min(310,available)
             return {width:px(w),height:px(h),left:px((this.sw-w)/2),top:px(this.headerHeight+(available-h)/2)}
         },
-        stripStyle(){return {flexDirection:this.isPortraitV?'column':'row'}},
+        stripStyle(){return this.isPortraitV?{flexDirection:'column',alignItems:'center'}:{flexDirection:'row'}},
         tapSize(){return {height:px(this.isPortraitV?42:Math.max(27,Math.min(42,Math.floor((this.panelSize.height-113)/3))))}},
         chargeStyle(){return {width:(Number(this.battery.capacity)||0)+'%'}},
-        sheetStyle(){return {width:px(Math.min(this.action==='extreme'?500:this.modal==='ann'?680:this.modal==='model'?488:this.modal==='modelRisk'?428:this.modal==='silentInfo'||this.modal==='penTipInfo'||this.modal==='sleepInfo'||this.modal==='touchGainInfo'||this.modal==='touchGainSettings'||this.modal==='rebootChoice'||(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))?500:340,this.sw-18))}},
+        sheetStyle(){return {width:px(Math.min(this.frameAction==='extreme'?500:this.frameKind==='ann'?680:this.frameKind==='model'?488:this.frameKind==='modelRisk'?428:this.frameKind==='silentInfo'||this.frameKind==='penTipInfo'||this.frameKind==='sleepInfo'||this.frameKind==='touchGainInfo'||this.frameKind==='touchGainSettings'||this.frameKind==='rebootChoice'||(this.frameKind==='confirm'&&['reset','softReboot'].includes(this.frameAction))?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
-            if(this.modal==='rebootChoice')return {height:px(Math.max(106,Math.min(300,this.sh-124)))}
-            if(this.modal==='confirm'&&['reset','softReboot'].includes(this.action))return {height:px(Math.min(160,Math.max(56,this.sh-(this.action==='reset'?171:124))))}
-            if(this.modal==='motionMenu')return {height:px(98)}
-            if(this.modal==='model')return {height:px(Math.min(this.sw<440?336:218,this.sh-90))}
-            if(this.modal==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
-            if(this.modal==='silentInfo'||this.modal==='penTipInfo')return {height:px(Math.min(190,Math.max(110,this.sh-152)))}
-            if(this.modal==='sleepInfo')return {height:px(Math.min(238,Math.max(80,this.sh-126)))}
-            if(this.modal==='startupFailed')return {height:px(Math.min(130,Math.max(32,this.sh-173)))}
-            if(this.modal==='touchGainInfo')return {height:px(Math.min(226,Math.max(70,this.sh-126)))}
-            if(this.modal==='result')return {height:px(Math.min(96,Math.max(38,this.sh-166)))}
-            if(this.modal==='confirm' && this.action==='extreme')return {height:px(Math.min(124,this.sh-124))}
-            const space=this.sh- (this.modal==='layout'||this.modal==='wait'?85:125)
-            const wanted=({layout:147,ann:250,note:130,result:95,confirm:62,wait:60,info:80})[this.modal]||80
+            if(this.frameKind==='rebootChoice')return {height:px(Math.max(106,Math.min(300,this.sh-124)))}
+            if(this.frameKind==='confirm'&&['reset','softReboot'].includes(this.frameAction))return {height:px(Math.min(160,Math.max(56,this.sh-(this.frameAction==='reset'?171:124))))}
+            if(this.frameKind==='motionMenu')return {height:px(98)}
+            if(this.frameKind==='model')return {height:px(Math.min(this.sw<440?336:218,this.sh-90))}
+            if(this.frameKind==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
+            if(this.frameKind==='silentInfo'||this.frameKind==='penTipInfo')return {height:px(Math.min(190,Math.max(110,this.sh-152)))}
+            if(this.frameKind==='sleepInfo')return {height:px(Math.min(238,Math.max(80,this.sh-126)))}
+            if(this.frameKind==='startupFailed')return {height:px(Math.min(130,Math.max(32,this.sh-173)))}
+            if(this.frameKind==='touchGainInfo')return {height:px(Math.min(226,Math.max(70,this.sh-126)))}
+            if(this.frameKind==='result')return {height:px(Math.min(96,Math.max(38,this.sh-166)))}
+            if(this.frameKind==='confirm' && this.frameAction==='extreme')return {height:px(Math.min(124,this.sh-124))}
+            const space=this.sh- (this.frameKind==='layout'||this.frameKind==='wait'?85:125)
+            const wanted=({layout:147,ann:250,note:130,result:95,confirm:62,wait:60,info:80})[this.frameKind]||80
             return {height:px(Math.min(wanted, Math.max(56,space)))}
         }
     },
     methods:{
+        // The visible frame survives dismissal. Its timer never writes a business field.
+        clearPopup(){
+            if(this._jobs){clearTimeout(this._jobs.popupFrame);delete this._jobs.popupFrame}
+            const f=this.popup
+            f.epoch++;f.modal='';f.phase='idle';f.title='';f.message='';f.action='';f.busy='';f.choice=''
+        },
+        syncPopup(){
+            const f=this.popup
+            if(this.dead||!this.visible||this.startupScreen){this.clearPopup();return}
+            if(f.phase==='out')return
+            const next=this.popupRequest
+            const kind=this.modal==='assist'?'assistWait':this.modal
+            if(f.modal){
+                if(next&&kind===f.modal&&f.title===(kind==='assistWait'?this.assistBusy:this.title)){
+                    f.message=this.message;f.action=this.action;f.busy=this.busy;f.choice=this.rebootChoice;return
+                }
+                const epoch=++f.epoch
+                f.phase='out'
+                this.later('popupFrame',()=>{
+                    if(f.epoch!==epoch)return
+                    this.clearPopup()
+                    if(this.popupRequest)this.syncPopup()
+                },190)
+                return
+            }
+            if(!next)return
+            const epoch=++f.epoch
+            f.modal=kind;f.phase='opening';f.action=this.action;f.busy=this.busy;f.choice=this.rebootChoice
+            f.title=kind==='assistWait'?this.assistBusy:this.title;f.message=kind==='assistWait'?'':this.message
+            this.later('popupFrame',()=>{
+                if(f.epoch===epoch&&this.popupRequest===next&&this.visible&&!this.startupScreen)f.phase='in'
+            },30)
+        },
         startupCharStyle(i,by){
             const g=this.startupGeometry,shown=this.startupCharsShown>i
             return {fontSize:px((by?24:48)*g.s),lineHeight:px((by?34:60)*g.s),width:px((by?15:56)*g.s),height:px((by?40:60)*g.s),opacity:shown?1:0,transform:shown?'translateX(0px) translateY(0px)':'translateX('+px((by?4:9)*g.s)+') translateY('+px((by?9:22)*g.s)+')'}
@@ -454,8 +512,8 @@ echo READY`
             const v=this.isPortraitV, s=this.panelSize
             const layoutH=v?546:s.height
             if(name==='thanks')return v?{height:'268px',width:'100%',marginBottom:'14px'}:
-                {height:px(layoutH-24),width:px(Math.max(268,Math.min(340,(s.width*2+202)*0.45))),marginRight:'16px'}
-            const room=v?s.width-24:Math.max(296,s.width*2+202-380)
+                {height:px(layoutH-24),width:'312px',marginRight:'16px'}
+            const room=v?this.aboutWidth-24:this.aboutWidth-352
             const scale=Math.min(1,room/310,(v?236:layoutH-28)/210)
             const n=x=>px(x*scale)
             if(name==='aboutIcon')return {width:n(78),height:n(78),marginRight:n(18)}
@@ -469,7 +527,7 @@ echo READY`
         },
         cardStyle(i){
             const v=this.isPortraitV,s=this.panelSize,about=i===4
-            return {width:px(about&&!v?s.width*2+202:s.width),height:px(about&&v?546:s.height),
+            return {width:px(about?this.aboutWidth:s.width),height:px(about&&v?546:s.height),
                 flexDirection:about&&!v?'row':'column',marginRight:v?'0px':'8px',marginBottom:v?'8px':'0px',
                 padding:about?'12px':v?'16px':s.short?'9px 10px':'12px',opacity:this.shown>i?1:0.72,
                 transform:this.shown>i?'translateY(0px)':'translateY(16px)'}

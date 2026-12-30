@@ -29,7 +29,7 @@ export default { data() { return {mark,credits:[{name:'56dz',detail:'适配了X6
 .mark {width:64px;height:64px;margin-bottom:8px;flex-shrink:0;}
 .name {font-size:26px;font-weight:bold;color:#17355a;}
 .line {margin-top:4px;font-size:14px;color:#315da8;}
-.creditsWindow {width:92%;max-width:560px;height:260px;margin-top:12px;background-color:#f4f7fd;border-radius:14px;flex-shrink:0;}
+.creditsWindow {width:92%;height:260px;margin-top:12px;background-color:#f4f7fd;border-radius:14px;flex-shrink:0;}
 .creditsScroll {width:100%;flex:1;}
 .caption {margin:10px 12px;font-size:16px;font-weight:bold;color:#17355a;flex-shrink:0;}
 .creditRow {margin:0px 10px 7px;padding:10px;background-color:#ffffff;border-radius:10px;flex-shrink:0;}

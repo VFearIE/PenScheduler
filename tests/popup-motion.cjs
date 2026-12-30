@@ -1,0 +1,49 @@
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm')
+const Vue=require('aiot-vue-cli/cli-libs/vue/dist/vue.runtime.common.prod.js')
+const text=f=>fs.readFileSync(f,'utf8')
+const html=text('view/template.html'),style=text('src/pages/index/index.less')
+const parts=['core','journal','assist','internal-debug','startup','speaker','awake','pen-tip','touch-gain','reset','desktop','page','actions','network','lifecycle']
+const src=parts.map(n=>text(`view/${n}.js`)).join('\n').replace(/^import .+$/gm,'').replace(/^export \{[^\n]+\}\s*$/gm,'').replace(/^export default/m,'this.root=')
+let id=0,time=0
+const jobs=new Map(),env={console,setTimeout(fn,ms){jobs.set(++id,{fn,due:time+ms});return id},clearTimeout(k){jobs.delete(k)},require(){throw Error('no device calls')}}
+for(const [,name] of text('view/core.js').matchAll(/^import (\w+) from .*\.png'/gm))env[name]=''
+vm.runInNewContext(src,env)
+const modes=[...new Set(Array.from(html.matchAll(/popup.modal === '([^']+)'/g),m=>m[1]))]
+assert.equal(modes.length,20)
+assert.equal((html.match(/:class="popupShell"/g)||[]).length,2)
+assert.equal((html.match(/:class="popupContent"/g)||[]).length,2)
+assert.equal((html.match(/:class="popupVeil"/g)||[]).length,2)
+assert.equal((html.match(/class="speakerImage" :class="\w+ \? 'symbolLive'/g)||[]).length,4)
+assert(!style.includes(':active'))
+for(const part of ['sheetOut','contentOut','veilOut','dismissShield','symbolLive'])assert(style.includes('.'+part+' '))
+const tick=()=>Vue.nextTick()
+async function advance(ms){await tick();const end=time+ms;while(true){const pair=[...jobs].sort((a,b)=>a[1].due-b[1].due)[0];if(!pair||pair[1].due>end)break;time=pair[1].due;jobs.delete(pair[0]);pair[1].fn();await tick()}time=end}
+async function run(){
+ const {data,methods,computed,watch}=env.root
+ const p=new Vue({data,methods,computed,watch});p._jobs={};p.startupScreen=false;p.ready=true;await tick()
+ for(const [sw,sh,width] of [[936,280,814],[960,266,828],[800,254,768],[568,1210,500],[720,1328,500],[412,915,396]]){
+  Object.assign(p,{sw,sh,isPortraitV:sh>sw})
+  assert.equal(p.cardStyle(4).width,width+'px')
+  if(sh>sw)assert(parseInt(p.railStyle.width)>=width)
+  else assert.equal(p.aboutStyle('thanks').width,'312px')
+ }
+ assert.match(text('src/pages/about/about.vue'),/\.creditsWindow\s*\{width:92%;(?!max-width)/)
+ console.log('PASS about widths 814/828/768/500/500/396, credits 312px and 92%')
+ for(const mode of modes){
+  if(mode==='assistWait'){p.modal='assist';p.assistBusy='续期'}else p.show(mode,'标题','正文')
+  await advance(0);assert.equal(p.popup.modal,mode);assert.equal(p.popup.phase,'opening');await advance(30)
+  assert.equal(p.popupShell,'entered');assert.equal(p.popupContent,'contentIn');assert.equal(p.popupVeil,'veilFull')
+  if(mode==='assistWait')p.assistBusy='';else p.dismiss()
+  await advance(0);assert.equal(p.popupShell,'sheetOut');assert.equal(p.popupContent,'contentOut');assert.equal(p.popupVeil,'veilOut')
+  await advance(189);assert.equal(p.popup.modal,mode);await advance(1);assert.equal(p.popup.modal,'');p.modal='';await tick()
+ }
+ p.show('rebootChoice','重启');await advance(360);p.pickReboot('softReboot');await tick();assert.equal(p.popup.choice,'softReboot');p.confirmRebootChoice();await tick()
+ assert.equal(p.modal,'confirm');assert.equal(p.popup.modal,'rebootChoice');assert.equal(p.popup.phase,'out');await advance(220);assert.equal(p.popup.action,'softReboot');assert.equal(p.popup.phase,'in')
+ p.dismiss();p.show('wait','整理');await advance(220);assert.equal(p.popup.title,'整理');p.show('wait','上传');await tick();assert.equal(p.popup.phase,'out');p.show('result','完成');await advance(220);assert.equal(p.popup.title,'完成')
+ p.dismiss();await advance(20);const stale=jobs.get(p._jobs.popupFrame).fn;p.visible=false;await tick();assert.equal(p.popup.modal,'');p.visible=true;p.show('note','补充说明');await advance(30);stale();await tick();assert.equal(p.popup.modal,'note')
+ p.message='更新';await tick();assert.equal(p.popup.message,'更新');p.visible=false;await tick();assert.equal(p.popup.modal,'');p.visible=true;await advance(30);assert.equal(p.popup.modal,'note')
+ p.dismiss();await advance(200);p.startupScreen=true;p.show('wait','读取');await advance(50);assert.equal(p.popup.modal,'');p.startupScreen=false;p.dismiss();await tick();assert.equal(p.popup.modal,'')
+ p.show('info','闪开');await advance(10);p.dismiss();await advance(5);p.show('ann','公告');await advance(220);assert.equal(p.popup.modal,'ann');assert.equal(p.popup.phase,'in');p.dead=true;await advance(400);assert.equal(p.popup.modal,'');assert.equal(jobs.size,0)
+ console.log('PASS Vue',Vue.version,'20 popup entry/exit pairs, chained confirm, supersession, stale callbacks, hide/show, startup and disposal')
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

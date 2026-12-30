@@ -1,5 +1,7 @@
 # 笔上调度 · PenScheduler
 
+界面开发请参考[弹窗进退场与增强卡片动效规范](docs/GUI-MOTION.md)。
+
 有道词典笔 Falcon / miniapp 帧率与系统增强工具。当前正式版本 **1.1.6**，版本标注发行日期为 **2027-01-01**。项目原创代码使用 **GPL-3.0-or-later**；上游版权和第三方组件说明见 [NOTICE.md](NOTICE.md)。
 
 ## 下载与安装

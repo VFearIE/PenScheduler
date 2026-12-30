@@ -336,3 +336,9 @@ opacity:1;transform:translateX(0px);}
 .tall {height:14px;margin-left:2px;margin-right:2px;}
 .short {height:6px;}
 .mid {height:10px;background-color:#95e9d7;}
+
+/* Release the frame only after the 170 ms exit has settled. */
+.veilOut {background-color:rgba(9,24,47,0);transition-property:background-color;transition-duration:170ms;transition-timing-function:ease-out;}
+.sheetOut {opacity:0;transform:translateY(12px) scale(0.65);border-radius:42px;background-color:#e4edff;transition-property:opacity,transform,background-color,border-radius;transition-duration:170ms;transition-timing-function:cubic-bezier(0.38,0,0.65,1);}
+.contentOut {opacity:0;transform:translateY(5px);transition-property:transform,opacity;transition-duration:105ms;transition-delay:0ms;transition-timing-function:ease-in;}
+.dismissShield {position:fixed;top:0px;left:0px;right:0px;bottom:0px;background-color:rgba(9,24,47,0.001);}
