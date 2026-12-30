@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <sound/asound.h>
 #include "topology.h"
+#include "recorder.h"
 
 #define ROUTE_OFF 0U
 #define SOCKET "/run/pen-speaker-control/route.sock"
@@ -37,6 +38,12 @@ static char detected_board[AW_DT_BYTES];
 static char detected_compatible[AW_DT_BYTES];
 static const char *route_reason = "not-discovered";
 static unsigned int route_items;
+static int diag_baseline = -1, diag_holding;
+static void history(const char *event, const char *detail, int fd,
+                    const struct snd_ctl_elem_id *route)
+{
+    sd_record(event, detail, fd, route, route_identity.backend, route_reason, diag_baseline);
+}
 static volatile sig_atomic_t stopping;
 static void stop_holder(int signal) { (void)signal; stopping = 1; }
 #define HEALTH_MS 30000
@@ -430,6 +437,8 @@ static int own_lock(int fd, const struct snd_ctl_elem_id *route)
     struct snd_ctl_elem_info info = { .id = *route };
     if (!same_control(fd, route) || ioctl(fd, SNDRV_CTL_IOCTL_ELEM_INFO, &info) < 0)
         return -1;
+    if (diag_holding && !(info.access & SNDRV_CTL_ELEM_ACCESS_OWNER))
+        history("lockloss", "before-lock-reacquire", fd, route);
     return (info.access & SNDRV_CTL_ELEM_ACCESS_OWNER) ? 0 :
         ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LOCK, route);
 }
@@ -439,6 +448,7 @@ static int maintain(int fd, struct snd_ctl_elem_id *route)
     unsigned int current;
     if (own_lock(fd, route) < 0 || read_route(fd, route, &current) < 0)
         return -1;
+    if (diag_holding && current != ROUTE_OFF) history("drift", "before-correction", fd, route);
     return current == ROUTE_OFF ? 0 : write_route(fd, route, ROUTE_OFF);
 }
 
@@ -446,39 +456,49 @@ static int reopen_control(struct snd_ctl_elem_id *route,
                           const struct route_identity *identity)
 {
     struct aw_topology topology = route_topology;
+    history("reopen", "attempt", -1, NULL);
     int fd = open_route(route);
     if (fd < 0 || memcmp(identity, &route_identity, sizeof(*identity)) ||
         (identity->board == BOARD_AUTO_AW && memcmp(&topology, &route_topology, sizeof(topology)))) {
+        history("reopen-fail", "identity-or-open", fd, fd >= 0 ? route : NULL);
         if (fd >= 0) close(fd);
         route_identity = *identity;
         route_topology = topology;
         return -1;
     }
     if (maintain(fd, route) < 0) {
+        history("reopen-fail", "maintain", fd, route);
         close(fd);
         return -1;
     }
+    history("reopen", "acquired", fd, route);
     return fd;
 }
 
 static int hold(int control, const struct snd_ctl_elem_id *selected)
 {
     struct snd_ctl_elem_id route = *selected;
+    diag_holding = 0; diag_baseline = -1;
+    history("enable", "hold-attempt", control, &route);
     if (ioctl(control, SNDRV_CTL_IOCTL_ELEM_LOCK, &route) < 0) {
+        history("startfail", "initial-lock", control, &route);
         close(control);
         return 1;
     }
     unsigned int previous, current;
     int saved = saved_route(&previous);
     if (saved < 0 || read_route(control, &route, &current) < 0) {
+        history("startfail", "baseline-read", control, &route);
         close(control);
         return 1;
     }
     /* A drifted/recreated driver must not replace the original baseline. */
     if (!saved) previous = current;
+    diag_baseline = (int)previous;
+    history("baseline", saved ? "retained" : "captured", control, &route);
     struct route_identity identity = route_identity;
     int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (server < 0) { close(control); return 1; }
+    if (server < 0) { history("startfail", "socket", control, &route); close(control); return 1; }
     unlink(SOCKET);
     /* A disabled amp may be rejoined after holder death. Revalidate under
      * our lock and avoid an unnecessary Disable/OFF driver write. Ownership
@@ -487,9 +507,12 @@ static int hold(int control, const struct snd_ctl_elem_id *selected)
         save_route(previous) < 0 || maintain(control, &route) < 0 ||
         listen(server, 4) < 0) {
         /* An unexpected failure must never enable the speaker. */
+        history("startfail", "bind-save-maintain-listen", control, &route);
         close(control); close(server); unlink(SOCKET);
         return 1;
     }
+    diag_holding = 1;
+    history("hold-acquired", "locked-off-readback", control, &route);
     struct sigaction action = {0};
     action.sa_handler = stop_holder;
     sigemptyset(&action.sa_mask);
@@ -509,9 +532,11 @@ static int hold(int control, const struct snd_ctl_elem_id *selected)
         now = milliseconds();
         if (now < 0) break;
         if (!ready || now >= due) {
+            history("health", "before-maintain", control, control >= 0 ? &route : NULL);
             if (control < 0) {
                 control = reopen_control(&route, &identity);
             } else if (maintain(control, &route) < 0) {
+                history("control-fail", "maintain", control, &route);
                 close(control); control = -1;
                 /* Reopen at the next 30s timeout, avoiding a failing-driver spin. */
             }
@@ -524,14 +549,21 @@ static int hold(int control, const struct snd_ctl_elem_id *selected)
         if (receive(client, &command)) {
             if (command == 's') {
                 answer = held_off(control, &route) ? '1' : '2';
-            } else if (command == 'r' && own_lock(control, &route) == 0 &&
-                       write_route(control, &route, previous) == 0 && unlink(SAVED) == 0) {
-                answer = '1'; result = 0; stopping = 1;
+            } else if (command == 'r') {
+                history("restore", "attempt", control, control >= 0 ? &route : NULL);
+                if (own_lock(control, &route) == 0 &&
+                    write_route(control, &route, previous) == 0 && unlink(SAVED) == 0) {
+                    answer = '1'; result = 0; stopping = 1;
+                    history("restore", "complete", control, &route);
+                } else history("restore-fail", "locked-write-unlink", control, control >= 0 ? &route : NULL);
             }
         }
         send(client, &answer, 1, MSG_NOSIGNAL);
         close(client);
     }
+    history("exit", result == 0 ? "restored" : stopping ? "signal" : "loop-failure",
+            control, control >= 0 ? &route : NULL);
+    diag_holding = 0;
     if (control >= 0) close(control);
     close(server); unlink(SOCKET);
     /* Keep SAVED on cancellation, driver failure and unexpected exit. Only
@@ -543,8 +575,10 @@ int main(int argc, char **argv)
 {
     if (argc != 2 || geteuid() != 0)
         return 2;
-    struct snd_ctl_elem_id route;
+    struct snd_ctl_elem_id route = {0};
     int fd = open_route(&route);
+    if (fd < 0 && (!strcmp(argv[1], "hold") || !strcmp(argv[1], "restore")))
+        history(!strcmp(argv[1], "hold") ? "startfail" : "restore-fail", "open-route", -1, NULL);
     if (!strcmp(argv[1], "probe")) {
         puts(route_reason);
         if (fd >= 0) close(fd);
@@ -566,19 +600,29 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(argv[1], "restore")) {
+        history("restore", "request", fd, &route);
         int result = request('r');
-        if (result)
+        if (result) {
+            history(result == 1 ? "restore" : "restore-fail", result == 1 ? "owner-complete" : "owner-request", fd, &route);
             return result != 1;
+        }
         unsigned int previous;
         int saved = saved_route(&previous);
-        if (saved < 0)
+        if (saved < 0) {
+            history("restore-fail", "saved-state", fd, &route);
             return 1;
+        }
+        if (saved) diag_baseline = (int)previous;
         if (saved && (own_lock(fd, &route) < 0 ||
-                      write_route(fd, &route, previous) < 0 || unlink(SAVED) < 0))
+                      write_route(fd, &route, previous) < 0 || unlink(SAVED) < 0)) {
+            history("restore-fail", "locked-write-unlink", fd, &route);
             return 1;
+        }
         /* A killed holder may leave its filesystem socket behind. Only remove
          * it after request proved there is no listener and restore succeeded. */
-        return unlink(SOCKET) < 0 && errno != ENOENT;
+        int failed = unlink(SOCKET) < 0 && errno != ENOENT;
+        history(failed ? "restore-fail" : "restore", failed ? "socket-cleanup" : "complete", fd, &route);
+        return failed;
     }
     return 2;
 }

@@ -8,12 +8,40 @@ data=${assets%/assets}
 state=/run/pen-speaker-control
 loader=/lib/ld-linux-aarch64.so.1
 route() { "$loader" "$assets/speaker-route" "$1"; }
+# Never trust inherited paths (the dynamic loader's /proc/self/exe is not us).
+# Recorder failures are independent of the existing control transaction.
+unset PS_SPEAKER_DIAG_DIR
+prepare_diagnostics() {
+    case "$data" in
+        /userdata/miniapp/data/mini_app/pkg/8001910000000099/data|/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data|/userdata/secondary/miniapp/data/mini_app/pkg/8001910000000099/data|/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/data) ;;
+        *) return 1;;
+    esac
+    candidate="$data/audio-diagnostics"
+    prefix=
+    saved_ifs=$IFS; IFS=/; set -- $candidate; IFS=$saved_ifs
+    for part do
+        [ -n "$part" ] || continue
+        prefix="$prefix/$part"
+        if [ "$prefix" = "$candidate" ] && [ ! -e "$prefix" ] && [ ! -L "$prefix" ]; then
+            mkdir -m 700 "$prefix" || return 1
+        fi
+        [ ! -L "$prefix" ] && [ -d "$prefix" ] || return 1
+        [ "$(stat -c '%u' "$prefix")" = 0 ] || return 1
+        mode=$(stat -c '%a' "$prefix") || return 1
+        case "$mode" in *[!0-7]*|'') return 1;; esac
+        [ "$((0$mode & 0022))" = 0 ] || return 1
+    done
+    [ "$(stat -c '%u:%a' "$candidate")" = '0:700' ] || return 1
+    PS_SPEAKER_DIAG_DIR=$candidate
+    export PS_SPEAKER_DIAG_DIR
+}
 resetting() { [ -e "$data/reset.pending" ] || [ -L "$data/reset.pending" ]; }
 case "${1:-}" in
     boot) resetting && exit 0;;
     disable) if resetting; then echo 'error stopped'; exit 0; fi;;
 esac
 [ "$(id -u)" = 0 ] || { echo 'error permission'; exit 0; }
+prepare_diagnostics || echo 'speaker-recorder: unsafe or unavailable directory' >&2
 mkdir -p "$state"
 [ ! -L "$state" ] && [ "$(stat -c '%u:%a' "$state")" = '0:700' ] || { echo 'error permission'; exit 0; }
 

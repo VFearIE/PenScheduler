@@ -48,6 +48,7 @@ const SYSTEM=[
 '/etc/asound.conf','/usr/share/alsa/alsa.conf']
 const SYSTEM_RESOLVED=SYSTEM.filter(p=>!p.startsWith('/proc/')).flatMap(p=>[p,'/rom'+p]).concat([
 '/sys/firmware/devicetree/base/compatible','/sys/firmware/devicetree/base/model','/userdata/cfg/input-event-daemon.conf'])
+const AUDIO_HISTORY=['audio-diagnostics/events.0.jsonl','audio-diagnostics/events.1.jsonl','audio-diagnostics/latest.json','audio-diagnostics/fault.json','audio-diagnostics/enabled.json','audio-diagnostics/active.json']
 const OWN=['touch_gain_mode','touch_gain_factor','touch_gain_seen','touch.resume','touch-boot.sh',
 'events.0.json','events.1.json','hold.events','hold.events.1','boot.sh','smooth.sh','awake-boot.sh','pen-tip-boot.sh',
 'target_fps','model_mode','layout_mode','extreme_mode','silent_mode','sleep_mode','sleep_seen','pen_tip_mode','pen_tip_seen',
@@ -61,6 +62,7 @@ for t in base64 sha256sum stat readlink wc head; do command -v "$t" >/dev/null 2
 p=$(readlink -f "$f")
 ${own?'[ "$p" = "$f" ] || { echo STATUS=unsafe-path; exit; }':`case "$p" in ${SYSTEM_RESOLVED.map(quote).join('|')}) ;; *) echo STATUS=unsafe-path; exit;; esac`}
 [ -f "$f" ] || { echo STATUS=not-regular; exit; }
+${own?`[ "$(stat -Lc '%h' "$f")" = 1 ] || { echo STATUS=unsafe-hardlink; exit; }`:''}
 [ -r "$f" ] || { echo STATUS=permission; exit; }
 echo RESOLVED=$p
 b=$(stat -Lc '%d:%i:%s:%Y:%Z:%f' "$f") || { echo STATUS=stat-failed; exit; }
@@ -444,6 +446,40 @@ function touchEvidence(files,dir,options){
     out.complete=out.missing.length===0
     return out
 }
+function silentHistoryEvidence(files,dir){
+ const out={automatic_capture:true,acoustic_verification:false,records:0,events:{},boots:[],last_observation:null,last_fault:null,last_enabled:null,last_active_playback:null,sources:[],missing:[]}
+ const clean=r=>{
+  if(!r||r.schema!==1||typeof r.event!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(r.event))return null
+  const value={event:r.event}
+  for(const k of ['mono_ms','wall_ms','sequence','pid','pid_start','baseline','backend'])if(Number.isSafeInteger(r[k])&&r[k]>=-1)value[k]=r[k]
+  for(const k of ['detail','reason'])if(typeof r[k]==='string'&&/^[a-zA-Z0-9_. -]{0,80}$/.test(r[k]))value[k]=r[k]
+  if(typeof r.boot_id==='string'&&/^[a-f0-9-]{36}$/.test(r.boot_id))value.boot_id=r.boot_id
+  return value
+ }
+ for(const name of AUDIO_HISTORY){
+  const f=files.find(x=>x.path===dir+'/'+name)
+  if(!f||!f.complete||!f.raw_base64){out.missing.push({path:name,reason:f?f.status:'not-collected'});continue}
+  try{
+   const bytes=decode(f.raw_base64).bytes
+   // Recorder uses ASCII JSON escapes. Never pass arbitrary file values to summary.
+   let text='';for(const c of bytes){if(c>127)throw Error('encoding');text+=String.fromCharCode(c)}
+   const rows=text.trim()?text.trim().split('\n'):[]
+   if(rows.length>1024)throw Error('row-limit')
+   let valid=0
+   for(const line of rows){const row=clean(JSON.parse(line));if(!row)throw Error('schema');valid++
+    if(name.endsWith('.jsonl')){out.records++;out.events[row.event]=(out.events[row.event]||0)+1;if(row.boot_id&&!out.boots.includes(row.boot_id)&&out.boots.length<8)out.boots.push(row.boot_id)}
+    if(name.endsWith('/latest.json'))out.last_observation=row
+    if(name.endsWith('/fault.json'))out.last_fault=row
+    if(name.endsWith('/enabled.json'))out.last_enabled=row
+    if(name.endsWith('/active.json'))out.last_active_playback=row
+   }
+   out.sources.push({path:name,records:valid,sha256:f.captured_sha256})
+  }catch(_){out.missing.push({path:name,reason:'invalid-history'})}
+ }
+ out.complete=out.missing.length===0
+ out.limitations=['bounded-retention','no-recording-is-not-proof-of-no-fault','no-acoustic-samples']
+ return out
+}
 /** read: async (shellCommand)=>text. Shell timeout is required; no helper is executed.
  * Optional sixth argument: {touchState: native status() JSON parsed in the caller}.
  * Fields are snapshotted before awaits; neither the native module nor options callbacks execute here.
@@ -456,6 +492,7 @@ export async function collectEvidenceInfo(read,dir,active=()=>true,deadline=Date
     const tasks=[]
     // Original power sources and ownership first; topology follows with its own
     // timeout so a slow mixer cannot consume the entire adaptation window.
+    if(validDir(dir))for(const n of AUDIO_HISTORY)tasks.push({name:'file'+tasks.length,path:dir+'/'+n,own:true,seconds:2})
     for(const path of SYSTEM)tasks.push({name:'file'+tasks.length,path,seconds:2})
     if(validDir(dir))for(const n of OWN)tasks.push({name:'file'+tasks.length,path:dir+'/'+n,own:true,seconds:2})
     else out.missing.push({section:'app',reason:'invalid-or-missing-dir'})
@@ -494,6 +531,7 @@ export async function collectEvidenceInfo(read,dir,active=()=>true,deadline=Date
     }
     out.duration_ms=Math.max(0,Date.now()-started);out.complete=out.missing.length===0
     out.touch_gain=touchEvidence(out.files,dir,touchOptions)
+    out.silent_history=silentHistoryEvidence(out.files,dir)
     return fitEvidenceUpload(out)
 }
 /** Accepts evidence alone or a legacy info envelope containing `evidence`.
@@ -506,6 +544,7 @@ function evidenceSummary(e){
         sections_ok:items.filter(x=>x.complete===true).length,timeouts:items.filter(x=>x.status==='timeout'||typeof x.text==='string'&&/(?:^|\n)\w+_RC=(?:124|137)(?:\n|$)/.test(x.text)).length,
         truncated:items.filter(x=>['truncated','invalid-length','length-mismatch','omitted-upload-budget'].includes(x.status)).length,duration_ms:e.duration_ms||0}
     if(e.touch_gain&&typeof e.touch_gain==='object')e.summary.touch_gain=JSON.parse(JSON.stringify(e.touch_gain))
+    if(e.silent_history&&typeof e.silent_history==='object')e.summary.silent_history=JSON.parse(JSON.stringify(e.silent_history))
     return e.summary
 }
 export function fitEvidenceUpload(info,maxBytes=LIMITS.upload_bytes){
@@ -516,7 +555,7 @@ export function fitEvidenceUpload(info,maxBytes=LIMITS.upload_bytes){
     e.upload={budget_bytes:Math.floor(maxBytes),bytes:0,omitted:[]};evidenceSummary(e)
     const candidates=[]
     for(const k of Object.keys(e.sections||{}))if(typeof e.sections[k].text==='string')candidates.push({item:e.sections[k],key:'text',name:k,bytes:byteLength(e.sections[k].text),priority:0})
-    for(const f of e.files||[])if(typeof f.raw_base64==='string')candidates.push({item:f,key:'raw_base64',name:f.path,bytes:f.raw_base64.length,priority:/^\/proc\/device-tree\//.test(f.path)?2:1})
+    for(const f of e.files||[])if(typeof f.raw_base64==='string')candidates.push({item:f,key:'raw_base64',name:f.path,bytes:f.raw_base64.length,priority:/\/audio-diagnostics\//.test(f.path)?3:/^\/proc\/device-tree\//.test(f.path)?2:1})
     // Retain all exact scripts before diagnostic text; retain canonical DT until last.
     candidates.sort((a,b)=>(a.priority-b.priority)||(b.bytes-a.bytes))
     for(const c of candidates){if(size()<=maxBytes)break;delete c.item[c.key];c.item.complete=false;c.item.status='omitted-upload-budget';c.item.omitted_bytes=c.bytes;e.complete=false;e.upload.omitted.push(c.name)}

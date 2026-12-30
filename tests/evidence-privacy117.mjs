@@ -58,7 +58,7 @@ try{
  })
  check('system source symlink to a serial path is rejected before hashing or encoding',()=>{
   const original=join(root,'system_sleep_wakeup');symlinkSync(join(root,'serial-number'),original)
-  const command=commands.file2
+  const command=Object.values(commands).find(c=>/f=.*\/usr\/bin\/system_/.test(c))
   const text=shell(command.replace(/system_(?:\\|'|\s)*sleep_wakeup/g,'system_sleep_wakeup').replaceAll('/usr/bin/system_sleep_wakeup',original))
   assert(text.includes('STATUS=unsafe-path'));assert(!text.includes(leaks[4]));assert(!text.includes('DATA\n'))
  })

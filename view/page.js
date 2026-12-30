@@ -892,6 +892,10 @@ echo READY`
             this._settingsReading=pending
             try{return await pending}finally{if(this._settingsReading===pending)this._settingsReading=null}
         },
+        recordSilentEvidence(name,data){
+            this.event(name,data)
+            if(typeof journalFor==='function')try{journalFor(this).flush().catch(()=>{})}catch(_){}
+        },
         async readSilent(){
             const read=this._silentRead=(this._silentRead||0)+1,epoch=this.session,busy=this.busy,silent=this.silent
             const live=()=>!this.dead&&this.session===epoch&&this._silentRead===read&&this.busy===busy&&this.silent===silent
@@ -906,6 +910,11 @@ echo READY`
             this.silentState=result.ok?(result.route==='blocked'?'已启用':result.route==='ready'?'已关闭':'状态异常'):(result.error==='unsupported'?'暂不支持':'读取失败')
             this.silent=result.ok&&result.route==='blocked'
             this.silentSeen=seen
+            const observation=JSON.stringify([result.ok,result.route||'unavailable',result.error||'none'])
+            if(this._silentEvidenceObservation!==observation){
+                this._silentEvidenceObservation=observation
+                this.recordSilentEvidence('silent.observation',{enabled:this.silent,ok:!!result.ok,route:result.route||'unavailable',reason:result.error||'none'})
+            }
         },
         showSilentInfo(){
             if(!this.available())return
@@ -930,10 +939,14 @@ echo READY`
             await this.run('silent',async()=>{
                 if(!this.silentAvailable){await this.readSilent();if(!this.silentAvailable){this.adaptationUnsupported(this.silentState==='暂不支持'?'无声模式暂不支持':'无声状态未确认','设备声卡或控制接口尚未确认，请勿猜测开关状态。');return}}
                 const next=!this.silent
-                if(!await speakerPrepare(this.dir)){this.info('无声模式不可用','无法准备控制资源。');return}
+                this.recordSilentEvidence('silent.attempt',{enabled:next})
+                if(!await speakerPrepare(this.dir)){this.recordSilentEvidence('silent.result',{enabled:next,ok:false,stage:'apply',route:'unavailable',reason:'prepare_failed'});this.info('无声模式不可用','无法准备控制资源。');return}
                 const result=await speakerRun(this.dir,next?'disable':'restore')
-                if(!result.ok||result.route!==(next?'blocked':'ready')){await this.readSilent();this.adaptationUnsupported('无声模式未确认',result.error==='unsupported'?SILENT_UNSUPPORTED:'未取得预期扬声器状态，请刷新后重试。');return}
+                const accepted=!!result.ok&&result.route===(next?'blocked':'ready')
+                this.recordSilentEvidence('silent.result',{enabled:next,ok:accepted,stage:'apply',route:result.route||'unavailable',reason:result.error||(accepted?'none':'route')})
+                if(!accepted){await this.readSilent();this.adaptationUnsupported('无声模式未确认',result.error==='unsupported'?SILENT_UNSUPPORTED:'未取得预期扬声器状态，请刷新后重试。');return}
                 const saved=await save(this.dir,'silent_mode',next?'1':'0')
+                this.recordSilentEvidence('silent.result',{enabled:next,ok:!!saved,stage:'save',route:result.route,reason:saved?'none':'save_failed'})
                 if(!saved){await this.readSilent();this.info('无声模式未保存','本次扬声器状态已改变，但开机设置未写入。请刷新后重试。');return}
                 this.silent=next;this.silentState=next?'已启用':'已关闭'
                 this.event('setting.change',{setting:'silent_mode',before:!next,after:next,ok:true})

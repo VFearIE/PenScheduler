@@ -7,6 +7,9 @@ const JOURNAL_FIELDS = {
     'app.show':['fps','target','persistent'], 'app.hide':['fps','target','pending'],
     'app.unload':['fps','target'], 'app.failure':['stage','reason'],
     'setting.change':['setting','before','after','ok'],
+    'silent.attempt':['enabled'],
+    'silent.result':['enabled','ok','stage','route','reason'],
+    'silent.observation':['enabled','ok','route','reason'],
     'fps.apply':['fps','target','model','ok','stage'],
     'startup.inspect':['hook','enabled','worker','stage','ok'],
     'startup.change':['enabled','model','fps','stage','ok','reason'],
@@ -21,7 +24,9 @@ const JOURNAL_ENUMS = {
     model:['A','B','C','D','auto','unknown'],
     stage:['init','settings','apply','persist','hook','install','launch','receipt','recover','restore','collect','probe','save','send','fallback','response','cleanup','lifecycle','run'],
     reason:['timeout','cancelled','interrupted','unavailable','rejected','invalid','io','network','http','exception','unknown'],
-    worker:['hold','smooth','unknown']
+    worker:['hold','smooth','unknown'],
+    route:['ready','blocked','interrupted','unavailable'],
+    silent_reason:['none','unsupported','busy','route','command','permission','stopped','timeout','unavailable','save_failed','prepare_failed']
 }
 function journalField(key,value){
     if(['ok','hook','persistent','enabled','pending'].includes(key))return typeof value==='boolean'?value:undefined
@@ -41,7 +46,7 @@ function journalClean(name,fields){
             if(typeof n==='number'&&Number.isFinite(n)&&t>=1&&t<=100&&Math.abs(n*10-t)<1e-7)data[key]=n
             continue
         }
-        const value=journalField(key,fields && fields[key])
+        const value=name.startsWith('silent.')&&key==='reason'?(JOURNAL_ENUMS.silent_reason.includes(fields&&fields[key])?fields[key]:undefined):journalField(key,fields && fields[key])
         if(value!==undefined)data[key]=value
     }
     return data
