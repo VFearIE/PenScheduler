@@ -133,14 +133,25 @@ export default {
         headerHeight(){return this.statusBarStacked?51:37},
         headerBrandVisible(){return this.sw*(this.sh>this.sw?0.82:1)>=(this.isPortraitV?310:462)},
         railCompactBrand(){return this.isPortraitV&&this.sw*(this.sh>this.sw?0.82:1)<360},
+        headerInlineWidth(){
+            // Reserve the widest displayed values, not a generic phone width:
+            // four icons + 10.0x, 60 FPS, 100% and 23:59. Keep real narrow-screen
+            // fallback while allowing the 568px Y03 canvas inside its R corners.
+            const compact=this.sw<320,small=this.sw<490
+            const icon=compact?14:16,gap=compact?2:this.sw<650?4:7
+            const group=4*(icon+gap)+8+34
+            const fps=(this.sw>=370?24:0)+42+(this.sw<650?14:18)+(this.sw<650?6:10)
+            const meta=(small?17:22)+(small?24:32)+(small?30:40)+2*(small?5:8)+15
+            return group+fps+meta+6
+        },
         headerTwoLines(){
-            const free=parseInt(this.barStyle.width)-(this.headerBrandVisible?108:0)
-            return this.statusBarStacked&&free<(this.isPortraitV?390:416)
+            const free=parseInt(this.barStyle.width)-(this.headerBrandVisible?124:0)
+            return this.statusBarStacked&&free<this.headerInlineWidth
         },
         headerReadoutStyle(){return {fontSize:px(this.sw<490?11:13),marginLeft:px(this.sw<490?5:8)}},
         headerBatteryStyle(){return {width:px(this.sw<490?17:22)}},
-        headerStatusStyle(){return {flexDirection:this.headerTwoLines?'column':'row',alignItems:'center',justifyContent:'center'}},
-        headerMetaStyle(){return {marginTop:this.headerTwoLines?'3px':'0px'}},
+        headerStatusStyle(){return {flexDirection:this.headerTwoLines?'column':'row',alignItems:this.headerTwoLines?'flex-end':'center',justifyContent:'center'}},
+        headerMetaStyle(){return this.headerTwoLines?{marginTop:'3px',alignSelf:'flex-end',justifyContent:'flex-end'}:{marginTop:'0px'}},
         touchGainFactorText(){return Number(this.touchGainFactor||2.9).toFixed(1)+'x'},
         fpsTickCount(){return ({10:2,20:4,30:6,40:8,50:10,60:12})[this.selectedFps||this.fps]||0},
         headerStatusIconStyle(){const compact=this.sw<320&&this.enhancementFeatureCount>3;return {width:px(compact?14:16),height:px(compact?14:16),marginLeft:px(compact?2:this.sw<650?4:7),position:'relative'}},
