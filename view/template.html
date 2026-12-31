@@ -294,7 +294,7 @@
         <div v-if="popup.modal === 'sleepInfo'"><text class="desc">{{ sleepDescription }}</text><text class="silentWarning" :style="sleepWarningStyle">{{ sleepWarning }}</text></div>
         <div v-if="popup.modal === 'touchGainSettings'" class="touchGainSettingsBody">
           <text class="touchGainSubtitle">0.1～10.0 倍 · 步进0.1 · 推荐2.9倍</text>
-          <text class="touchGainValue">{{ (touchGainDraftTenths/10).toFixed(1) }}x</text>
+          <div class="touchGainValueBox"><div class="touchGainStep" :class="touchGainDraftTenths <= 1 ? 'touchGainStepDisabled' : ''" @click="stepTouchGain(-1)"><text class="touchGainStepText">−</text></div><text class="touchGainValue">{{ (touchGainDraftTenths/10).toFixed(1) }}x</text><div class="touchGainStep" :class="touchGainDraftTenths >= 100 ? 'touchGainStepDisabled' : ''" @click="stepTouchGain(1)"><text class="touchGainStepText">＋</text></div></div>
           <seekbar class="touchGainSlider" :value="touchGainDraftTenths" min="1" max="100" step="1" @changing="onTouchGainSlider" @change="onTouchGainSlider"></seekbar>
           <div class="between touchGainSliderLimits"><text class="small">0.1x</text><text class="small">10.0x</text></div>
           <div class="between touchGainSettingActions">
@@ -343,7 +343,7 @@
         <div v-if="popup.modal === 'wait'" class="progress"><div class="progressBar" :style="{width: stage}"></div></div>
       </scroller>
       <div v-if="popup.modal === 'touchGainSettings'" class="between"><div class="btn half touchGainAction" @click="dismiss"><text class="label">取消</text></div><div class="btn half primary touchGainAction" @click="applyTouchGainSettings"><text class="white">保存应用</text></div></div>
-      <div v-if="popup.modal === 'touchGainInfo'" class="btn primary" :class="touchGainInfoLeft ? 'silentWaiting' : ''" @click="closeTouchGainInfo"><text class="white">{{ touchGainInfoLeft ? '我已了解（'+touchGainInfoLeft+'s）' : '我已了解' }}</text></div>
+      <div v-if="popup.modal === 'touchGainInfo'" class="btn primary" :class="touchGainInfoLeft ? 'silentWaiting' : ''" @click="closeTouchGainInfo"><text class="white">{{ touchGainInfoLeft ? '我已知晓（'+touchGainInfoLeft+'s）' : '我已知晓' }}</text></div>
       <div v-if="popup.modal === 'startupFailed'"><div class="between"><div class="btn half" @click="dismiss"><text class="label">关闭提示</text></div><div class="btn half primary" @click="retryStartupReading"><text class="white">重新读取</text></div></div><div class="btn" style="margin-top:6px" @click="openStartupReset"><text class="label">打开恢复与修复</text></div></div>
       <div v-if="popup.modal === 'silentInfo'" class="btn primary" :class="silentInfoLeft ? 'silentWaiting' : ''" @click="closeSilentInfo"><text class="white">{{ silentInfoLeft ? '我已了解（'+silentInfoLeft+'s）' : '我已了解' }}</text></div>
       <div v-if="popup.modal === 'sleepInfo'" class="btn primary" :class="sleepInfoLeft ? 'silentWaiting' : ''" @click="closeSleepInfo"><text class="white">{{ sleepInfoLeft ? '我已知晓（'+sleepInfoLeft+'s）' : '我已知晓' }}</text></div>

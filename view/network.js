@@ -76,7 +76,11 @@
         finishNote(send){
             const resolve=this._resolve
             this._resolve=null
-            if(resolve){this.dismiss();resolve(send)}
+            if(resolve){
+                if(send){this.show('wait','正在整理日志','正在保存并校验采集结果…');this.uploadProgress(86,94,12)}
+                else this.dismiss()
+                resolve(send)
+            }
         },
         stopUploadProgress(){
             this._uploadProgressRun=(this._uploadProgressRun||0)+1
@@ -230,10 +234,15 @@
             // It never enters the persistent journal or passive system evidence.
             if(this.suppText.trim())info.user_note=this.suppText.trim().slice(0,200)
             this.suppText=''
+            // Let the native popup watcher finish its 190ms exit and mount the
+            // waiting frame before journal I/O or multi-MB trimming/serialization.
+            this.show('wait','正在整理日志','正在保存并校验采集结果…');this.uploadProgress(86,94,12)
+            await new Promise(resolve=>setTimeout(resolve,240))
+            if(!live())return
             await this.diagnosticFlush()
+            if(!live())return
             if(typeof journalFor==='function')try{info.events=journalFor(this).snapshot()}catch(_){}
             if(typeof fitEvidenceUpload==='function')info=fitEvidenceUpload(info)
-            this.show('wait','正在整理日志','正在保存并校验采集结果…');this.uploadProgress(86,94,12)
             await new Promise(resolve=>setTimeout(resolve,0))
             if(!live())return
             const body=JSON.stringify(info)

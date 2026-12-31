@@ -311,10 +311,8 @@ export default {
             if(this.frameKind==='motionMenu')return {height:px(98)}
             if(this.frameKind==='model')return {height:px(Math.min(this.sw<440?336:218,this.sh-90))}
             if(this.frameKind==='modelRisk')return {height:px(Math.min(this.sw<390?150:100,this.sh-122))}
-            if(this.frameKind==='silentInfo'||this.frameKind==='penTipInfo')return {height:px(Math.min(190,Math.max(110,this.sh-152)))}
-            if(this.frameKind==='sleepInfo')return {height:px(Math.min(238,Math.max(80,this.sh-126)))}
+            if(['silentInfo','penTipInfo','sleepInfo','touchGainInfo'].includes(this.frameKind))return {height:px(Math.min(226,Math.max(70,this.sh-126)))}
             if(this.frameKind==='startupFailed')return {height:px(Math.min(130,Math.max(32,this.sh-173)))}
-            if(this.frameKind==='touchGainInfo')return {height:px(Math.min(226,Math.max(70,this.sh-126)))}
             if(this.frameKind==='result')return {height:px(Math.min(96,Math.max(38,this.sh-166)))}
             if(this.frameKind==='confirm' && this.frameAction==='extreme')return {height:px(Math.min(124,this.sh-124))}
             const space=this.sh- (this.frameKind==='layout'||this.frameKind==='wait'?85:125)
@@ -900,6 +898,12 @@ echo READY`
             if(this.modal!=='touchGainSettings'||this.busy)return
             const detail=event&&event.detail,raw=typeof event==='number'?event:detail&&detail.value!==undefined?detail.value:event&&event.value
             const value=Math.round(Number(raw));if(Number.isFinite(value)&&value>=1&&value<=100){this.touchGainDraftTenths=value;this.touchGainFactorError=''}
+        },
+        stepTouchGain(delta){
+            if(this.modal!=='touchGainSettings'||this.busy||this.dead||!this.visible||this._uuid||this._imeOpening||this._imeOverlay||![-1,1].includes(delta))return
+            const current=Number(this.touchGainDraftTenths)
+            if(!Number.isInteger(current)||current<1||current>100)return
+            this.touchGainDraftTenths=Math.max(1,Math.min(100,current+delta));this.touchGainFactorError=''
         },
         setTouchGainRecommended(){if(this.modal==='touchGainSettings'&&!this.busy){this.touchGainDraftTenths=29;this.touchGainFactorError=''}},
         openTouchGainFactorIME(){
