@@ -20,7 +20,7 @@ async function run(){
  await initNativeSafety('RK3562_Y02_V0');assert.equal(nativeSafety().blocked,false)
  assert.equal((await startup(d)).match,'absent');assert(await setStartup(d,true,60));assert(locked());assert.equal(await inspectHold(d),'LIVE');const initial=read(H);assert.equal(initial.split('# [笔上调度]').length,2);
  assert(await setStartup(d,false,60));assert(!locked());assert.equal(read(H),'#!/bin/sh\n');console.log('PASS empty app data + absent hook -> single live worker -> stop and release lock');
- const other='#!/bin/sh\n# third party\ntrue\n';write(H,other);assert(await setStartup(d,true,48));assert.equal(read(file('target_fps')),'48');assert(await setStartup(d,true,48));assert.equal(read(H).split('# [笔上调度]').length,2);assert(await setStartup(d,false,48));assert.equal(read(H),other);assert(!locked());
+ const other='#!/bin/sh\n# third party\ntrue\n';write(H,other);assert(await setStartup(d,true,50));assert.equal(read(file('target_fps')),'50');assert(await setStartup(d,true,50));assert.equal(read(H).split('# [笔上调度]').length,2);assert(await setStartup(d,false,50));assert.equal(read(H),other);assert(!locked());
  fs.renameSync(D,D+'.prior');fs.mkdirSync(D);assert(await setStartup(d,true,60));assert(locked());assert(await setStartup(d,false,60));assert.equal(read(H),other);console.log('PASS repeated enable, disable, reinstall with empty data; unrelated text byte-identical');
  if(!old)return;
  const v=read(old).replace('__DIR__',d).replace('__CLASS__','A').replaceAll('/userdisk/',root+'/userdisk/').replaceAll('/proc/$pid/stat',root+'/stat').replaceAll('sleep 4','sleep 0.18');write(file('boot.sh'),v);write(H,other+'# [笔上调度]\n'+rootLine()+'\n');const before=read(H);

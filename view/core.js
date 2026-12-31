@@ -30,7 +30,8 @@ import { collectInfo, sha256, hmacSha256, toHex, utf8, probeFps } from '../../li
 
 const APP_VERSION = '__VERSION__'
 const RELEASE = '2027-01-04'
-const LEVELS = [60,48,45,30,20,10]
+const LEVELS = [60,50,40,30,20,10]
+const SUPPORTED_LEVELS = [10,20,30,40,45,48,50,60]
 const DESKTOP_RELOAD_WARNING = '请不要在单次开机生命周期内频繁使用该功能，若重载桌面超过6次，将会引发词典笔整机重启'
 const HINT = '上传前可补充说明或取消'
 const UNAVAILABLE = '设备未接受调帧请求。可以在工具中上传诊断信息。'
@@ -151,8 +152,12 @@ for f in $mods; do
         if [ -r /proc/$p/map_files/$mapped ]; then source=/proc/$p/map_files/$mapped; fi
         mi=$(stat -Lc %i "$source" 2>/dev/null) || exit 1
         [ "$mi" = "$expected_inode" ] || exit 1
-        mh=$(dd if="$source" bs=1 skip=1824 count=2816 2>/dev/null | md5sum) || exit 1; mh=\${mh%% *}
-        [ "$mh" = "${FPSCTL_CODE_MD5}" ] || { echo MODULE=unknown; exit 1; }
+        case "$f" in
+            *libjsapi_fpsctl_rates117*) offset=1896; count=2808; expected=0b9ba84c3fe1ca953ad8ff0631a2d386;;
+            *) offset=1824; count=2816; expected=58405d5e55a0c65bd5d59cbf36c58736;;
+        esac
+        mh=$(dd if="$source" bs=1 skip=$offset count=$count 2>/dev/null | md5sum) || exit 1; mh=\${mh%% *}
+        [ "$mh" = "$expected" ] || { echo MODULE=unknown; exit 1; }
     done
 done
 printf 'FALCON=%s\\nMODULE=verified\\n' "$hash"`
@@ -190,7 +195,7 @@ function fpsctl() {
     if (!_nativeSafety.ready || !_nativeSafety.allowed) return null
     if (_fpsctl !== undefined) return _fpsctl
     try {
-        const m = require('fpsctl')
+        const m = require('fpsctl_rates117')
         _fpsctl = m && typeof m.setFps === 'function' && typeof m.probe === 'function' ? m : null
     } catch (_) { _fpsctl = null }
     return _fpsctl
@@ -204,7 +209,7 @@ function probeNativeFps() {
     } catch (_) { return null }
 }
 function setNativeFps(f) {
-    if(!LEVELS.includes(f))return false
+    if(!SUPPORTED_LEVELS.includes(f))return false
     const m = fpsctl()
     if (!m) return false
     try {
@@ -213,7 +218,7 @@ function setNativeFps(f) {
     } catch (_) { return false }
 }
 async function setLevel(f,cls='A') {
-    if (!LEVELS.includes(f) || cls==='D' || !_nativeSafety.ready || _nativeSafety.blocked) return false
+    if (!SUPPORTED_LEVELS.includes(f) || cls==='D' || !_nativeSafety.ready || _nativeSafety.blocked) return false
     if (nativeClass(cls)) {
         if(cls!==_nativeSafety.cls || !probeNativeFps() || !setNativeFps(f)) return false
         const actual=probeNativeFps()
@@ -232,7 +237,7 @@ function readScreen(raw) {
         for (const k of ['width','height','direction','fps_max']) s[k] = (part.match(new RegExp('"'+k+'"\\s*:\\s*"?(\\d+)')) || [])[1]
     }
     const valid = v => Number.isInteger(+v) && +v >= 200 && +v <= 8192
-    return {w:valid(s.width)? +s.width :936, h:valid(s.height)? +s.height :280, direction:Number(s.direction)||0, fps:LEVELS.includes(+s.fps_max)? +s.fps_max :30}
+    return {w:valid(s.width)? +s.width :936, h:valid(s.height)? +s.height :280, direction:Number(s.direction)||0, fps:SUPPORTED_LEVELS.includes(+s.fps_max)? +s.fps_max :30}
 }
 const MONITOR = 'for i in 0 1 2 3 4 5 6 7; do f=/sys/devices/system/cpu/cpu$i/cpufreq/scaling_cur_freq; if [ -r "$f" ]; then read v < "$f" && echo C$i=$v; fi; done; for k in capacity temp voltage_now current_now; do f=/sys/class/power_supply/battery/$k; if [ -r "$f" ]; then read v < "$f" && echo $k=$v; fi; done; g=; n=0; for f in /sys/class/devfreq/*gpu*/cur_freq; do if [ -r "$f" ]; then read v < "$f" || continue; g=$v; n=$((n+1)); fi; done; if [ "$n" = 1 ]; then echo GPU=$g; else for f in /sys/kernel/debug/clk/clk_gpu/clk_rate /sys/kernel/debug/clk/clk_gpu_pre/clk_rate; do if [ -r "$f" ]; then read v < "$f" || continue; case "$v" in ""|*[!0-9]*) continue;; esac; [ "$v" -gt 0 ] && { echo GPU=$v; break; }; fi; done; fi'
 function readings(raw) {

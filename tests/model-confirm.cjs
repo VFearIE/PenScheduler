@@ -5,7 +5,7 @@ function harness(){
  const env={statusSpeakerOffImg:'',statusSpeakerOnImg:'',statusSleepOffImg:'',statusSleepOnImg:'',statusTipOffImg:'',statusTipOnImg:'',clock:88888,Date:{now:()=>env.clock},writes:[],aboutIconImg:'',speakerMutedImg:'',speakerOpenImg:'',sleepSunOnImg:'',sleepSunOffImg:'',enhancementChevronImg:'',penTipOnImg:'',penTipOffImg:'',clearTimeout,clearInterval,setTimeout,console,
   require(name){
    if(name==='bridge')return {Shell:{execAsync:async cmd=>{calls.shell.push(cmd);return {output:cmd.includes('/setRenderConfig')?'{"ret":0}':cmd.includes('get_pcba_version')?'Cherry-3566_V0':''}}}};
-   assert.equal(name,'fpsctl');calls.load++;
+   assert.equal(name,'fpsctl_rates117');calls.load++;
    return {probe(){calls.probe++;return JSON.stringify({ok:true,fps})},setFps(f){calls.set.push(f);fps=f;return JSON.stringify({ok:true,fps})}};
   }
  };
@@ -40,7 +40,7 @@ async function forced(mode){
  p.chooseModel();await p.setModel(mode);assert.equal(p.modal,'modelRisk');const start=env.clock;
  for(const ms of [0,1000,4000,4999]){
   env.clock=start+ms;p.tick();await p.confirmModel();assert.equal(env.route(p),'D');assert.equal(env.safety().blocked,true);
-  assert.equal(env.safety().override,false);assert.equal(await env.setLevel(48,mode),false);
+  assert.equal(env.safety().override,false);assert.equal(await env.setLevel(50,mode),false);
   assert.equal(env.writes.length,0);assert.equal(calls.shell.length,0);assert.equal(calls.load,0);assert.equal(calls.probe,0);
  }
  // A stale displayed countdown must not bypass the actual wall-clock deadline.
@@ -49,12 +49,12 @@ async function forced(mode){
  assert.equal(env.route(p),mode);assert.equal(env.safety().override,true);assert.equal(env.safety().blocked,false);
  assert.deepEqual(env.writes.map(x=>Array.from(x)),[['model_mode',mode],['model_route_v110',mode]]);
  assert.equal(calls.shell.length,0);assert.equal(calls.load,0);assert.equal(calls.probe,0,'confirmation itself must not load/probe');
- assert.equal(await p.apply(48),true);
+ assert.equal(await p.apply(50),true);
  if(mode==='A'){
   assert.equal(calls.load,0);assert.equal(calls.probe,0);assert.deepEqual(calls.set,[]);
   const socket=calls.shell.filter(c=>c.includes('/setRenderConfig'));assert.equal(socket.length,1);assert.match(socket[0],/--unix-socket \/var\/run\/miniapp-dbg\.socket/);
  }else{
-  assert.equal(calls.load,1);assert.equal(calls.probe,2);assert.deepEqual(calls.set,[48]);
+  assert.equal(calls.load,1);assert.equal(calls.probe,2);assert.deepEqual(calls.set,[50]);
   assert.equal(calls.shell.some(c=>c.includes('/setRenderConfig')),false);
  }
  p.chooseModel();await p.setModel('auto');assert.equal(env.route(p),'D');assert.equal(env.safety().blocked,true);assert.equal(env.safety().override,false);

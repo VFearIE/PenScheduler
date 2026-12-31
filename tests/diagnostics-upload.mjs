@@ -11,7 +11,7 @@ const env={console,setTimeout:(fn,ms)=>{const id=++timer;timers.set(id,{fn,ms});
 vm.runInNewContext(read('view/journal.js')+'\nthis.methods={'+read('view/network.js')+'}',env)
 const dir='/userdata/miniapp/data/mini_app/pkg/8001910000000099/data'
 function page(){
- const jobs={},p={...env.methods,_jobs:jobs,dir,session:1,dead:false,visible:true,fps:48,modelMode:'auto',autoClass:'A',restoreError:false,
+ const jobs={},p={...env.methods,_jobs:jobs,dir,session:1,dead:false,visible:true,fps:50,modelMode:'auto',autoClass:'A',restoreError:false,
  later(name,fn,ms){jobs[name]=env.setTimeout(fn,ms)},info(title,message){this.modal='info';this.title=title;this.message=message},
  show(type,title,message){this.modal=type;this.title=title;this.message=message},dismiss(){this.modal=''},run:(_name,fn)=>fn(),
  measure:async()=>({ok:true,accepted10:true,accepted60:true}),diagnosticFlush:async()=>true}

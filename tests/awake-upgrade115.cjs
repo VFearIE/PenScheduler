@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),cp=require('child_process');
 const code=fs.readFileSync('view/awake.js','utf8');
 async function scenario(selected,state,fail=false){
- const calls=[],writes=[],records={sleep_mode:selected,sleep_seen:'1',sleep_key_verified:'manual',target_fps:'48',silent_mode:'1',pen_tip_mode:'1',layout_mode:'portrait',model_mode:'auto'};
+ const calls=[],writes=[],records={sleep_mode:selected,sleep_seen:'1',sleep_key_verified:'manual',target_fps:'50',silent_mode:'1',pen_tip_mode:'1',layout_mode:'portrait',model_mode:'auto'};
  const original=JSON.stringify(records),page={dir:'/userdata/miniapp/data/mini_app/pkg/8001910000000099/data',event(){},info(){},dead:false};
  const env={console,load:async(d,k)=>records[k]||'',record:a=>calls.push(a),result:()=>state,bootRecord:on=>writes.push(on)};
  vm.runInNewContext(code+`\nprepareAwake=async()=>true;awakeRun=async(d,a)=>{record(a);return a==='status'?result():${fail?'{ok:false,protected:false,reason:"foreign-mount",profile:"Almond_V0"}':`({...result(),ok:true,user:a==='user-on'?true:a==='user-off'?false:result().user,protected:a==='user-off'?!!result().assist:true})`}};syncAwakeBoot=async(d,on)=>{bootRecord(on);return true};this.read=readSleepState;`,env)

@@ -7,7 +7,31 @@ const ProbeDriver={
 }
 const px = n => Math.round(n)+'px'
 export default {
-    components:{ProbeDriver},
+    components:{
+        ProbeDriver,
+        RailMeter:{
+            props:['ink','vertical'],
+            render(h){
+                const v=this.vertical,i=this.ink,axis=v?'Y':'X',span=v?22:28
+                const track={position:'relative',flexShrink:0,width:v?'4px':'28px',height:v?'22px':'4px',borderRadius:'2px',backgroundColor:'#c6d3e6'}
+                // A layout pass can clamp an in-flight overshoot on Falcon. Only transform during motion.
+                const base=i.rest+'px'
+                const slide={position:'absolute',top:'0px',left:'0px',width:v?'4px':base,height:v?base:'4px',
+                    overflow:'visible',transform:'translate'+axis+'('+i.position+'px)'}
+                const thumb={width:'100%',height:'100%',borderRadius:'2px',backgroundColor:i.rest===span?'#95abc9':'#315da8',
+                    transformOrigin:'0% 0%',transform:'scale'+axis+'('+(i.length/i.rest)+')'}
+                return h('div',{style:track},[h('div',{style:slide},[h('div',{style:thumb})])])
+            }
+        },
+        RailSurface:{
+            props:['ink','vertical'],
+            render(h){
+                const v=this.vertical,i=this.ink,origin=i.pivot+'px'
+                const style={transformOrigin:v?'50% '+origin:origin+' 50%',transform:'scale'+(v?'Y':'X')+'('+i.zoom+')'}
+                return h('div',{style},this.$slots.default)
+            }
+        }
+    },
     data() {
         return {
             dir:'', ready:false, initError:'', _initFailed:false, _startupCancelled:false, _startupToken:0, visible:true, dead:false, session:0, polling:false, clockNow:Math.floor(Date.now()/60000)*60000,
@@ -31,6 +55,7 @@ export default {
             sceneX:0,sceneY:0,sceneShown:false,sceneSpring:false,
             motionStats:'',motionRates:'',motionShown:false,motionMode:0,motionX:0,motionY:0,
             pendingModel:'',riskLeft:5,modelMode:'auto',autoClass:'未知',modelTitle:'自动',
+            railInk:{position:0,rest:12,length:12,pivot:0,zoom:1},
             layoutMode:'auto', layoutLabel:'自动', layouts:MODES, isPortraitV:false,
             sw:936, sh:280, autoPortrait:false, shown:0, entered:false,
             touchGainEnabled:false,touchGainAvailable:false,touchGainState:'已关闭',touchGainSeen:false,touchGainInfoLeft:3,touchGainFactor:2.9,touchGainDraftTenths:29,touchGainFactorError:'',touchGainOff:typeof touchGainOffImg!=='undefined'?touchGainOffImg:'',touchGainOn:typeof touchGainOnImg!=='undefined'?touchGainOnImg:'',
@@ -51,6 +76,7 @@ export default {
         }
     },
     watch:{
+        railEvents(){this.alignRail()},
         popupRequest(){this.syncPopup()},
         visible(value){if(!value)this.clearPopup()},
         dead(value){if(value)this.clearPopup()},
@@ -66,7 +92,12 @@ export default {
             return this.modal+'/'+this.title
         },
         modalFrame(){return !!this.popup.modal&&this.popup.modal!=='assistWait'},
-        selectionBackdropVisible(){return ['layout','model'].includes(this.popup.modal)},
+        popupCancelAction(){
+            return {layout:'dismiss',model:'dismiss',motionMenu:'dismiss',rebootChoice:'dismiss',
+                confirm:'dismiss',touchGainSettings:'dismiss',startupFailed:'dismiss',resetFailed:'dismiss',
+                info:'dismiss',unsupported:'dismiss',result:'dismiss',modelRisk:'modelRisk'}[this.popup.modal]||''
+        },
+        selectionBackdropVisible(){return !!this.popupCancelAction},
         popupShell(){return this.popup.phase==='out'?'sheetOut':this.popup.phase==='in'?'entered':''},
         popupContent(){return this.popup.phase==='out'?'contentOut':this.popup.phase==='in'?'contentIn':''},
         popupVeil(){return this.popup.phase==='out'?'veilOut':this.popup.phase==='in'?'veilFull':''},
@@ -89,7 +120,7 @@ export default {
         startupVersion(){return 'Ver'+this.appVersion+' / '+String(this.release).split('-').map(v=>String(Number(v))).join('.')},
         startupStatus(){return parseFloat(this.stage)>=75?'马上就好':'正在读取数据'},
         desktopReloadWarning(){return DESKTOP_RELOAD_WARNING},
-        rebootOptionStyle(){const space=Math.max(126,Math.min(300,this.sh-124));return {height:px(Math.floor((space-16)/2)),marginBottom:'8px'}},
+        rebootOptionStyle(){const space=Math.max(126,Math.min(300,this.sh-124));return {height:px(Math.max(64,Math.floor((space-16)/2))),marginBottom:'8px'}},
         silentReadout(){return this.silentState==='已启用'?'启用':this.silentState==='已关闭'?'关闭':this.silentState==='暂不支持'?'不支持':'待确认'},
         sleepReadout(){
             const state=this.sleepNativeStatus
@@ -100,13 +131,18 @@ export default {
         },
         statusBarStacked(){return this.sw<650},
         headerHeight(){return this.statusBarStacked?51:37},
-        headerBrandVisible(){return this.sw*(this.sh>this.sw?0.82:1)>=462},
-        headerTwoLines(){return this.sw*(this.sh>this.sw?0.82:1)<335},
+        headerBrandVisible(){return this.sw*(this.sh>this.sw?0.82:1)>=(this.isPortraitV?310:462)},
+        railCompactBrand(){return this.isPortraitV&&this.sw*(this.sh>this.sw?0.82:1)<360},
+        headerTwoLines(){
+            const free=parseInt(this.barStyle.width)-(this.headerBrandVisible?108:0)
+            return this.statusBarStacked&&free<(this.isPortraitV?390:416)
+        },
         headerReadoutStyle(){return {fontSize:px(this.sw<490?11:13),marginLeft:px(this.sw<490?5:8)}},
         headerBatteryStyle(){return {width:px(this.sw<490?17:22)}},
         headerStatusStyle(){return {flexDirection:this.headerTwoLines?'column':'row',alignItems:'center',justifyContent:'center'}},
         headerMetaStyle(){return {marginTop:this.headerTwoLines?'3px':'0px'}},
         touchGainFactorText(){return Number(this.touchGainFactor||2.9).toFixed(1)+'x'},
+        fpsTickCount(){return ({10:2,20:4,30:6,40:8,50:10,60:12})[this.selectedFps||this.fps]||0},
         headerStatusIconStyle(){const compact=this.sw<320&&this.enhancementFeatureCount>3;return {width:px(compact?14:16),height:px(compact?14:16),marginLeft:px(compact?2:this.sw<650?4:7),position:'relative'}},
         headerFpsStyle(){return {height:px(this.sw<650?22:25),lineHeight:px(this.sw<650?18:21),fontSize:px(this.sw<650?11:12),marginLeft:px(this.sw<650?6:10),paddingLeft:px(this.sw<650?7:9),paddingRight:px(this.sw<650?7:9)}},
         clockText(){const d=new Date(this.clockNow);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')},
@@ -223,11 +259,46 @@ export default {
             const base=Math.max(220,Math.min(320,Math.round(this.sw*0.26)))
             return this.isPortraitV?Math.min(500,this.sw-16):base*2+328
         },
+        railHintText(){
+            const free=parseInt(this.barStyle.width)-(this.headerBrandVisible?108:0)-(this.headerTwoLines?218:this.sw>=650?392:366)
+            return free>=(this.isPortraitV?108:132)
+        },
+        railHintStyle(){return {marginRight:this.headerBrandVisible?'0px':'8px'}},
+        railAxis(){return this.isPortraitV?'y':'x'},
+        railActive(){return this.visible&&!this.dead&&!this.startupScreen&&!this.modal&&!this.popup.modal},
+        railViewport(){return parseInt(this.railStyle[this.isPortraitV?'height':'width'])},
+        railContent(){
+            const dim=this.isPortraitV?'height':'width',gap=this.isPortraitV?'marginBottom':'marginRight'
+            const span=s=>parseInt(s[dim])+parseInt(s[gap])
+            return 4*span(this.cardStyle(0))+span(this.enhancementWrapStyle)+span(this.cardStyle(4))
+        },
+        railRange(){return Math.max(0,this.railContent-this.railViewport)},
+        railLimit(){
+            if(!this.railRange||this.railViewport<=0)return 0
+            const view=this.railViewport
+            return this.isPortraitV?Math.min(300,Math.round(view*0.26)):Math.min(300,Math.round(view/3))
+        },
+        railPull(){return px(this.railActive?this.railLimit:0)},
+        railFling(){
+            if(!this.railActive||!this.railLimit)return '0px'
+            return px(this.isPortraitV?Math.min(200,this.railViewport*0.38):this.railLimit*2/3)
+        },
+        railEvents(){
+            // A different axis, geometry or lifecycle invalidates callbacks held by the old view.
+            const state={axis:this.railAxis,active:this.railActive,view:this.railViewport,content:this.railContent,phase:this.enhancementAnimation}
+            state.move=e=>this.readRail(state,e,false)
+            state.end=e=>this.readRail(state,e,true)
+            return state
+        },
         railStyle(){
             const w=this.isPortraitV?Math.max(this.panelSize.width,this.aboutWidth):this.sw-16
             const available=Math.max(0,this.sh-this.headerHeight-8)
             const h=this.isPortraitV?available:Math.min(310,available)
-            return {width:px(w),height:px(h),left:px((this.sw-w)/2),top:px(this.headerHeight+(available-h)/2)}
+            return {width:px(w),height:px(h),left:px((this.sw-w)/2),top:px(this.headerHeight+(available-h)/2),flexDirection:this.isPortraitV?'column':'row'}
+        },
+        railBox(){
+            const s=this.railStyle
+            return {width:s.width,height:s.height,flexShrink:0,flexDirection:s.flexDirection}
         },
         stripStyle(){return this.isPortraitV?{flexDirection:'column',alignItems:'center'}:{flexDirection:'row'}},
         tapSize(){return {height:px(this.isPortraitV?42:Math.max(27,Math.min(42,Math.floor((this.panelSize.height-113)/3))))}},
@@ -235,7 +306,7 @@ export default {
         sheetStyle(){return {width:px(Math.min(this.frameAction==='extreme'?500:this.frameKind==='ann'?680:this.frameKind==='model'?488:this.frameKind==='modelRisk'?428:this.frameKind==='silentInfo'||this.frameKind==='penTipInfo'||this.frameKind==='sleepInfo'||this.frameKind==='touchGainInfo'||this.frameKind==='touchGainSettings'||this.frameKind==='rebootChoice'||(this.frameKind==='confirm'&&['reset','softReboot'].includes(this.frameAction))?500:340,this.sw-18))}},
         modelChoiceStyle(){return {height:px(this.sw<440?80:Math.max(39,Math.min(48,Math.floor((this.sh-74)/4)-4)))}},
         bodyStyle(){
-            if(this.frameKind==='rebootChoice')return {height:px(Math.max(106,Math.min(300,this.sh-124)))}
+            if(this.frameKind==='rebootChoice')return {height:px(Math.max(144,Math.min(300,this.sh-124)))}
             if(this.frameKind==='confirm'&&['reset','softReboot'].includes(this.frameAction))return {height:px(Math.min(160,Math.max(56,this.sh-(this.frameAction==='reset'?171:124))))}
             if(this.frameKind==='motionMenu')return {height:px(98)}
             if(this.frameKind==='model')return {height:px(Math.min(this.sw<440?336:218,this.sh-90))}
@@ -252,6 +323,68 @@ export default {
         }
     },
     methods:{
+        alignRail(){
+            const s=this.railEvents,old=this._railSample
+            const continuing=old&&old.axis===s.axis
+            const offset=continuing?old.offset:0
+            if(this._jobs){clearTimeout(this._jobs.railLayout);delete this._jobs.railLayout}
+            const dom=this.$page&&this.$page.$dom
+            const resizing=continuing&&s.active&&s.phase!=='idle'&&dom&&typeof dom.getComponentRect==='function'
+            this.paintRail(s,offset,resizing?old.content:s.content,true)
+            if(!resizing)return
+            // A stationary finger need not generate scroll events during a layout transition.
+            let remaining=9
+            const sample=()=>{
+                if(s!==this.railEvents||!this.railActive||this.dead)return
+                const strip=this.$refs&&this.$refs.railSurface
+                const last=this._railSample
+                try{
+                    const rect=strip&&dom.getComponentRect(strip)
+                    const length=rect&&rect.size&&rect.size[s.axis==='y'?'height':'width']
+                    if(rect&&rect.result!==false&&Number.isFinite(length)&&length>0&&!last.excess){
+                        this.paintRail(s,last.offset,Math.round(length),true)
+                    }
+                }catch(_){return}
+                if(--remaining>0)this.later('railLayout',sample,40)
+            }
+            this.later('railLayout',sample,32)
+        },
+        readRail(s,e,ended){
+            if(s!==this.railEvents||this.dead)return
+            const payload=e&&e.contentOffset?e:e&&e.data
+            const value=payload&&payload.contentOffset&&payload.contentOffset[s.axis]
+            const size=payload&&payload.contentSize&&payload.contentSize[s.axis==='y'?'height':'width']
+            const last=this._railSample
+            if(!Number.isFinite(value)&&!ended)return
+            const measured=Number.isFinite(size)&&size>0
+            // During a width/height transition use the inner view's current length, not its target.
+            const length=measured?size:last&&last.axis===s.axis?last.content:s.content
+            const raw=Number.isFinite(value)?value:last&&last.axis===s.axis?last.offset:0
+            this.paintRail(s,raw,length,ended||!s.active)
+        },
+        paintRail(s,raw,content,settled){
+            const view=s.view,max=view>0?Math.max(0,content-view):0
+            const offset=Math.min(max,Math.max(0,raw)),fraction=max?offset/max:0
+            const excess=max&&!settled?raw-offset:0
+            this._railSample={axis:s.axis,raw,content,offset,fraction,excess}
+            // Only the native overshoot drives deformation. Anchor opposite the contacted edge.
+            const limit=this.railLimit,distance=Math.min(Math.abs(excess),limit)
+            // Keep the original thumb response. The surface uses the longer native excursion.
+            const travel=Math.min(42,Math.max(12,Math.round(view*0.048)))
+            const pressure=Math.min(1,distance/travel),compression=pressure*(2-pressure)
+            const span=s.axis==='y'?22:28
+            const normal=max?Math.max(10,Math.min(19,28*view/content))*span/28:span
+            const length=Math.round(normal*(1-0.31*compression))
+            const ink=this.railInk
+            ink.rest=Math.round(normal)
+            ink.length=length
+            ink.position=Math.round((span-length)*fraction*10)/10
+            // The transform belongs to the viewport, never the strip inside its native clip.
+            ink.pivot=excess<0?view:0
+            // Smooth saturation; with full travel the contact edge still moves monotonically.
+            const u=distance?Math.min(1,distance/Math.min(limit,view*0.22)):0
+            ink.zoom=1+Math.round(600*u*(2-u))/10000
+        },
         // The visible frame survives dismissal. Its timer never writes a business field.
         clearPopup(){
             this._selectionBackdropTouch=null
@@ -552,11 +685,11 @@ echo READY`
         },
         beginSelectionBackdrop(event){
             this._selectionBackdropIgnoreClickUntil=0
-            this._selectionBackdropTouch={modal:this.modal,epoch:this.popup.epoch,point:this.selectionBackdropPoint(event),at:Date.now(),moved:!!(event&&event.touches&&event.touches.length>1)}
+            this._selectionBackdropTouch={modal:this.modal,epoch:this.popup.epoch,point:this.selectionBackdropPoint(event),at:Date.now(),moved:!!(event&&((event.touches&&event.touches.length>1)||(event.changedTouches&&event.changedTouches.length>1)))}
         },
         moveSelectionBackdrop(event){
             const gesture=this._selectionBackdropTouch,point=this.selectionBackdropPoint(event)
-            if(gesture&&(!gesture.point||!point||Math.abs(point.x-gesture.point.x)>12||Math.abs(point.y-gesture.point.y)>12))gesture.moved=true
+            if(gesture&&((event&&event.changedTouches&&event.changedTouches.length>1)||(event&&event.touches&&event.touches.length>1)||!gesture.point||!point||Math.abs(point.x-gesture.point.x)>12||Math.abs(point.y-gesture.point.y)>12))gesture.moved=true
         },
         cancelSelectionBackdrop(){this._selectionBackdropTouch=null;this._selectionBackdropIgnoreClickUntil=Date.now()+450},
         clickSelectionBackdrop(){if(Date.now()<(this._selectionBackdropIgnoreClickUntil||0))return;this.closeSelectionBackdrop()},
@@ -571,9 +704,17 @@ echo READY`
         },
         closeSelectionBackdrop(){
             this.cancelSelectionBackdrop()
-            if(this.dead||!this.visible||this.startupScreen||this.busy||this.pendingFps||this._resetRunning)return
-            if(!['layout','model'].includes(this.modal)||this.popup.modal!==this.modal||this.popup.phase!=='in')return
-            this.dismiss()
+            if(this.dead||!this.visible||this.startupScreen||this.pendingFps||this._resetRunning||this._popupCancelPending)return
+            if(this.popup.modal!==this.modal||this.popup.phase!=='in'||!this.popupCancelAction)return
+            // System text entry owns its close and confirmation flow.
+            if(this._uuid||this._imeOpening||this._imeOverlay)return
+            const action=this.popupCancelAction
+            // Upload preparation stays busy while awaiting the existing note resolver.
+            if(this.busy&&!(action==='note'&&this.busy==='upload'))return
+            if(action==='announcement'){if(!this.annLoading)this.dismiss();return}
+            if(action==='note'){this.finishNote(false);return}
+            if(action==='modelRisk'){this.cancelModelWarning();return}
+            if(action==='dismiss'){this.dismiss();return}
         },
         dismiss(){if(this.modal==='resetFailed')this._resetAuthorized=false;this.action='';this.modal='';this.entered=false;this.rebootChoice='';this._resetDue=0;if(this._jobs)clearTimeout(this._jobs.resetTimer)},
         openReboot(){if(this.available()){this.rebootChoice='';this.show('rebootChoice','选择重启方式')}},
@@ -896,7 +1037,7 @@ echo READY`
             }
             const record=Number(await load(this.dir,'target_fps'))
             if(!live())return
-            this.savedFps=LEVELS.includes(record)?record:0
+            this.savedFps=SUPPORTED_LEVELS.includes(record)?record:0
             await this.readSilent()
             if(!live())return
             await this.readEnhancementSleep()
@@ -911,9 +1052,9 @@ echo READY`
             if(typeof syncTouchGainBoot==='function'&&!this.resetBlocked)await syncTouchGainBoot(this.dir,(await load(this.dir,'touch_gain_mode'))==='1')
             if(!live())return
             const native=nativeClass(modelClass(this))?probeNativeFps():null
-            const actual=native && LEVELS.includes(native.fps)?native.fps:0
+            const actual=native && SUPPORTED_LEVELS.includes(native.fps)?native.fps:0
             if(nativeClass(modelClass(this)))this.appliedFps=actual
-            if(!this.resetBlocked && !nativeSafety().blocked && !this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=45 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
+            if(!this.resetBlocked && !nativeSafety().blocked && !this.persistent && this.modal!=='model' && (this.extreme || (modelClass(this)==='C' && actual>=40 && actual===this.savedFps)))await smoothPolicy(this.dir,actual||this.savedFps,modelClass(this),this.extreme)
             if(!live())return
             this.fps=(!this.persistent && actual) || this.savedFps || this.fallback
             })()

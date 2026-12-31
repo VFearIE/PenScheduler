@@ -58,7 +58,7 @@
                 // successful settings read when the device returned no cfg.
                 const part=(String(raw).match(/"screen"\s*:\s*\{[^}]*\}/)||[''])[0]
                 const field=k=>Number((part.match(new RegExp('"'+k+'"\\s*:\\s*"?(\\d+)'))||[])[1])
-                if(!['width','height'].every(k=>Number.isInteger(field(k))&&field(k)>=200&&field(k)<=8192)||(/"fps_max"\s*:/.test(part)&&!LEVELS.includes(field('fps_max'))))throw Error('startup_invalid_screen')
+                if(!['width','height'].every(k=>Number.isInteger(field(k))&&field(k)>=200&&field(k)<=8192)||(/"fps_max"\s*:/.test(part)&&!SUPPORTED_LEVELS.includes(field('fps_max'))))throw Error('startup_invalid_screen')
                 const screen=readScreen(raw)
                 scope.sw=screen.w;scope.sh=screen.h;scope.fallback=screen.fps
                 const phys=String(await step(()=>sh('head -1 /sys/class/drm/card0-DSI-1/modes 2>/dev/null || for m in /sys/class/drm/card*-*/modes; do [ -s "$m" ] && head -1 "$m" && break; done'))).match(/(\d+)x(\d+)/)

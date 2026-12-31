@@ -17,12 +17,12 @@ async function race(mode){
  if(mode.startsWith('write')){trace[0].resolve(true);await tick();assert.equal(writes[0].v,'20')}
  if(mode==='reopen'){p.onHide();p.onShow()}
  const stale=p.pickRevision
- for(const f of [45,10,30,48]){p.pickFps(f);assert.equal(display(),f)}
- await p.commitPick(stale);assert.equal(display(),48)
+ for(const f of [40,10,30,50]){p.pickFps(f);assert.equal(display(),f)}
+ await p.commitPick(stale);assert.equal(display(),50)
  if(mode.startsWith('write'))writes[0].resolve(mode==='write-ok');else trace[0].resolve(mode!=='reject')
- await first;assert.equal(display(),48);assert.equal(p.modal,'');assert.equal(writes.length,mode.startsWith('write')?1:0)
- env.clock+=1199;await fire();assert.equal(trace.length,1);env.clock++;const last=fire();assert.equal(display(),48);assert.deepEqual(trace.map(x=>x.n),[20,48]);trace[1].resolve(true);await tick();assert.equal(writes.at(-1).v,'48');writes.at(-1).resolve(true);await last
- assert.equal(display(),48);assert.equal(p.savedFps,48);assert.equal(p.selectedFps,0)
+ await first;assert.equal(display(),50);assert.equal(p.modal,'');assert.equal(writes.length,mode.startsWith('write')?1:0)
+ env.clock+=1199;await fire();assert.equal(trace.length,1);env.clock++;const last=fire();assert.equal(display(),50);assert.deepEqual(trace.map(x=>x.n),[20,50]);trace[1].resolve(true);await tick();assert.equal(writes.at(-1).v,'50');writes.at(-1).resolve(true);await last
+ assert.equal(display(),50);assert.equal(p.savedFps,50);assert.equal(p.selectedFps,0)
  console.log('PASS no stale selection or stale dialog:',mode)
  }finally{p.onUnload()}
 }

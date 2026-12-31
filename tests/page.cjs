@@ -50,28 +50,29 @@ async function main(){
   await p.setLayoutMode('portrait');assert(p.isPortraitV);assert.equal(read(fixture+d+'/layout_mode'),'portrait');p.chooseLayout();await p.setLayoutMode('auto');assert(!p.isPortraitV)
   assert.equal(p.battery.temp,'–');assert.equal(p.battery.capacity,85)
   console.log('PASS first run, layout, rotation, missing battery fields and sparse CPUs')
-  await p.pickFps(40);assert.equal(levels.length,0);fail=true;await p.pickFps(60);assert.equal(p.fps,30);assert(!fs.existsSync(fixture+d+'/target_fps'));p.dismiss();fail=false
-  await Promise.all([p.pickFps(10),p.pickFps(48)]);assert.equal(p.fps,48);assert.equal(read(fixture+d+'/target_fps'),'48')
-  levels.length=0;await p.doCheckFpsCapability();assert.deepEqual(levels,[10,60,48]);assert(!p.driveOn);assert.equal(p.ratio,'3x');assert.equal(p.title,'帧率调节可用');assert.equal(p.checkState,'yes');p.dismiss()
-  levels.length=0;hide=true;await p.doCheckFpsCapability();assert.deepEqual(levels,[10,48]);assert.equal(p.title,'检测未完成');hide=false;p.dismiss();p.onShow()
+  await p.pickFps(35);assert.deepEqual(levels,[]);assert.equal(p.fps,30);assert(!fs.existsSync(fixture+d+'/target_fps'))
+  await p.pickFps(40);assert.deepEqual(levels,[40]);assert.equal(p.fps,40);assert.equal(read(fixture+d+'/target_fps'),'40');fail=true;await p.pickFps(60);assert.deepEqual(levels,[40,60]);assert.equal(p.fps,40);assert.equal(read(fixture+d+'/target_fps'),'40');p.dismiss();fail=false
+  await Promise.all([p.pickFps(10),p.pickFps(50)]);assert.equal(p.fps,50);assert.equal(read(fixture+d+'/target_fps'),'50')
+  levels.length=0;await p.doCheckFpsCapability();assert.deepEqual(levels,[10,60,50]);assert(!p.driveOn);assert.equal(p.ratio,'3x');assert.equal(p.title,'帧率调节可用');assert.equal(p.checkState,'yes');p.dismiss()
+  levels.length=0;hide=true;await p.doCheckFpsCapability();assert.deepEqual(levels,[10,50]);assert.equal(p.title,'检测未完成');hide=false;p.dismiss();p.onShow()
   console.log('PASS unsupported level, failed request, double tap, probe, background restoration')
   levels.length=0
-  await Promise.all(Array.from({length:80},(_,i)=>p.pickFps([10,20,45,60][i%4])))
+  await Promise.all(Array.from({length:80},(_,i)=>p.pickFps([10,20,40,60][i%4])))
   assert.deepEqual(levels,[60]);await p.pickFps(60);assert.deepEqual(levels,[60]);assert.equal(p.fps,60)
   const drop=p.pickFps(20);p.onHide();await drop;p.onShow();assert.deepEqual(levels,[60])
   hide=true;await p.pickFps(10);hide=false;assert.equal(read(fixture+d+'/target_fps'),'60');p.onShow()
   p.retired='X3S';levels.length=0;await p.pickFps(30);assert.deepEqual(levels,[]);p.dismiss();p.retired=''
   console.log('PASS 80 taps -> one last value, same level suppressed, hide before and during, retired model blocked')
-  assert(await setStartup(d,true,48));assert.equal((await startup(d)).match,'1/1')
-  const firstHook=read(hook);assert(await setStartup(d,true,48));assert.equal(read(hook),firstHook)
-  assert(await setStartup(d,false,48));assert.equal(read(hook),'#!/bin/sh\n')
+  assert(await setStartup(d,true,50));assert.equal((await startup(d)).match,'1/1')
+  const firstHook=read(hook);assert(await setStartup(d,true,50));assert.equal(read(hook),firstHook)
+  assert(await setStartup(d,false,50));assert.equal(read(hook),'#!/bin/sh\n')
   fs.renameSync(hook,hook+'.real');fs.symlinkSync('skip_login.sh.real',hook)
   const initial='#!/bin/sh\n# unrelated third party boot.sh\ntrue'
   fs.writeFileSync(hook,initial);assert.equal((await startup(d)).active,false);assert.equal(read(hook),initial)
-  denied=true;assert(!await setStartup(d,true,48));assert.equal(read(hook),initial);denied=false
+  denied=true;assert(!await setStartup(d,true,50));assert.equal(read(hook),initial);denied=false
   for(let i=0;i<3;i++){
-    assert(await setStartup(d,true,48));assert.equal((await startup(d)).active,true)
-    assert(await setStartup(d,false,48));assert.equal((await startup(d)).active,false)
+    assert(await setStartup(d,true,50));assert.equal((await startup(d)).active,true)
+    assert(await setStartup(d,false,50));assert.equal((await startup(d)).active,false)
   }
   assert(fs.lstatSync(hook).isSymbolicLink());assert.equal(read(hook),initial);assert.equal(read(hook).split('# [笔上调度]').length,1)
   const attrs=read(fixture+'/attrs').trim().split('\n');assert(attrs.includes('-i'));assert(attrs.includes('+i'));assert(attrs.every(op=>['-i','+i'].includes(op)))

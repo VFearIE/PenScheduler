@@ -45,16 +45,20 @@ for f in $mods; do
         if [ -r /proc/$p/map_files/$mapped ]; then source=/proc/$p/map_files/$mapped; fi
         mi=$(stat -Lc %i "$source" 2>/dev/null) || exit 1
         [ "$mi" = "$expected_inode" ] || exit 1
-        mh=$(dd if="$source" bs=1 skip=1824 count=2816 2>/dev/null | md5sum) || exit 1; mh=\${mh%% *}
-        [ "$mh" = "58405d5e55a0c65bd5d59cbf36c58736" ] || exit 1
+        case "$f" in
+            *libjsapi_fpsctl_rates117*) offset=1896; count=2808; expected=0b9ba84c3fe1ca953ad8ff0631a2d386;;
+            *) offset=1824; count=2816; expected=58405d5e55a0c65bd5d59cbf36c58736;;
+        esac
+        mh=$(dd if="$source" bs=1 skip=$offset count=$count 2>/dev/null | md5sum) || exit 1; mh=\${mh%% *}
+        [ "$mh" = "$expected" ] || exit 1
     done
 done
 fi
 `
         const req=await shell(validate+'echo "$stamp $target $ticket"')
-        if(!/^\d+-\d+ (10|20|30|45|48|60) [a-f0-9-]{36}$/.test(req))return
+        if(!/^\d+-\d+ (10|20|30|40|45|48|50|60) [a-f0-9-]{36}$/.test(req))return
         const target=Number(req.split(' ')[1])
-        const mod=require('fpsctl'), read=()=>JSON.parse(mod.probe())
+        const mod=require('fpsctl_rates117'), read=()=>JSON.parse(mod.probe())
         const before=read()
         if(!before.ok||!before.hasGetter)return
         if(await shell('test ! -e '+dir+'/reset.pending && echo ACTIVE')!=='ACTIVE')return

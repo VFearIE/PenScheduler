@@ -243,7 +243,7 @@ async function inspectHold(dir,cls='A'){
 const CFG_PATH='/etc/miniapp/resources/cfg.json'
 // Only mount the private copy. A foreign bind mount must survive both apply and reset.
 async function syncCfgMount(dir,fps){
-    if(!dir||!LEVELS.includes(fps))return false
+    if(!dir||!SUPPORTED_LEVELS.includes(fps))return false
     const cfg=dir+'/cfg.json'
     const raw=await sh('cat '+CFG_PATH+' 2>/dev/null')
     let json
@@ -378,7 +378,7 @@ async function setStartup(dir,on,fps,cls='A'){
     }
     if(nativeSafety().blocked && await load(dir,'silent_mode')==='1')cls='S'
     if(await load(dir,'reset.pending'))return false
-    if(!LEVELS.includes(fps))return false
+    if(!SUPPORTED_LEVELS.includes(fps))return false
     if(cls!=='S' && (nativeSafety().blocked || (nativeClass(cls) && (!nativeSafety().allowed || nativeSafety().cls!==cls))))return false
     if(cls==='C' && !nativeSafety().override && !/^(Almond_V0|Cherry-3566_V0|RK3566_Cherry_V0)$/.test(await sh('get_pcba_version 2>/dev/null | head -1')))return false
     if(await sh('command -v flock >/dev/null && command -v setsid >/dev/null && echo TOOLS')!=='TOOLS')return false

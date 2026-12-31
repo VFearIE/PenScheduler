@@ -5,6 +5,7 @@ pkg=json.loads(P('package.json').read_text(encoding='utf-8'))
 appid,v=pkg['appid'],pkg['version']
 so='libs/arm64/libjsapi_bridge.so'
 so_fps='libs/arm64/libjsapi_fpsctl.so'
+so_rates='libs/arm64/libjsapi_fpsctl_rates117.so'
 so_speaker='libs/arm64/libjsapi_speaker_control.so'
 js=['app.js.bin','index.js.bin','about.js.bin','restore.js.bin','touch_restore.js.bin']
 with ZipFile(appid+'.'+v.replace('.','_')+'.amr') as z:
@@ -21,6 +22,11 @@ if P('src/'+so_fps).is_file():
     assert b[:5]==b'\x7fELF\x02' and struct.unpack_from('<HH',b,16)==(3,183)
     data[so_fps]=b
     sos.append(so_fps)
+b=P('src/'+so_rates).read_bytes()
+assert b[:5]==b'\x7fELF\x02' and struct.unpack_from('<HH',b,16)==(3,183)
+identity=json.loads(P('native/fpsctl_rates117.identity.json').read_text())
+assert hashlib.md5(b[identity['offset']:identity['offset']+identity['length']]).hexdigest()==identity['md5']
+data[so_rates]=b;sos.append(so_rates)
 assert P('src/'+so_speaker).is_file()
 b=P('src/'+so_speaker).read_bytes()
 assert b[:5]==b'\x7fELF\x02' and struct.unpack_from('<HH',b,16)==(3,183)

@@ -18,7 +18,7 @@ function screenTimers(f){return Object.keys(f.p._jobs||{}).filter(k=>k.startsWit
  await advance(f,159);assert.equal(f.p.startupLogo,false);assert.equal(f.p.startupCharsShown,0);assert.equal(f.shells.length,count);
  await advance(f,1);assert.equal(f.p.startupPhase,'enter');
  await advance(f,1200);assert.equal(f.p.startupCharsShown,14);assert.equal(f.p.startupLogo,true);assert.equal(f.p.startupPhase,'enter');assert.equal(f.p.available(),false);assert.equal(f.shells.length,count);assert(!f.trace.includes('monitor'));
- await advance(f,80);assert.equal(f.p.startupPhase,'exit');assert.equal(f.p.startupStatus,'马上就好');assert.equal(f.p.startupScreen,true);assert.equal(f.p.ready,true);assert.equal(f.p.fps,48);assert(f.trace.includes('monitor')&&f.trace.includes('sleep'));
+ await advance(f,80);assert.equal(f.p.startupPhase,'exit');assert.equal(f.p.startupStatus,'马上就好');assert.equal(f.p.startupScreen,true);assert.equal(f.p.ready,true);assert.equal(f.p.fps,50);assert(f.trace.includes('monitor')&&f.trace.includes('sleep'));
  const settledShells=f.shells.length;
  await advance(f,359);assert.equal(f.p.available(),false);await advance(f,1);assert.equal(await work,true);assert.equal(f.p.startupScreen,false);assert.equal(f.p.available(),true);assert.equal(f.shells.length,settledShells);assert.equal(screenTimers(f).length,0);
  console.log('PASS short 160ms settle; original 1280ms intro and 360ms exit unchanged; heavy reads excluded during entrance');

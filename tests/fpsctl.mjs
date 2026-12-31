@@ -40,9 +40,10 @@ async function testX6ProFallback() {
       cleared = true
       return 'DONE'
     }
-    if (cmd.includes('setsid /bin/sh')) return 'STARTED'
+    if (cmd.includes('setsid /bin/sh') && cmd.includes('confirmed(){')) return 'STARTED'
+    if (/rm -f pen-tip-boot\.sh && echo REMOVED$/.test(cmd)) return 'REMOVED'
     if (cmd.includes('command -v flock')) return 'TOOLS'
-    if (cmd.includes('boot.sh.disabled')) { bootInstalled = false; return 'OFF' }
+    if (cmd.includes('boot.sh.disabled') && cmd.endsWith('echo OFF')) { bootInstalled = false; return 'OFF' }
     if (cmd.includes('printf %s')) return 'SAVED'
     if (cmd.includes('head -n 2')) return '#!/bin/sh\n# HOLD108'
     if (cmd.includes('if [ -f "$p" ]')) return '/userdisk/skip_re/skip_login.sh'
@@ -67,7 +68,7 @@ async function testX6ProFallback() {
     $dataDir: '/userdisk/miniapp/data/mini_app/pkg/8001910000000099/data',
     require: name => {
       if (name === 'bridge') return { Shell: { execAsync: async cmd => ({ output: await shMock(cmd) }) } }
-      if (name === 'fpsctl') {
+      if (name === 'fpsctl_rates117') {
         return {
           probe: () => JSON.stringify({ ok: probeOk, fps: liveFps, intervalMs: Math.round(1000 / liveFps) }),
           setFps: f => {
@@ -113,18 +114,23 @@ async function testX6ProFallback() {
     assert.equal(syncedFps, 60)
 
     // Changing FPS while hold is active re-syncs cfg.json
-    const pick48 = await p.pickFps(48)
-    assert.equal(pick48, true, 'pick48 failed: modal=' + p.modal + ' busy=' + p.busy)
-    assert.equal(liveFps, 48)
-    assert.equal(syncedFps, 48)
+    const pick50 = await p.pickFps(50)
+    assert.equal(pick50, true, 'pick50 failed: modal=' + p.modal + ' busy=' + p.busy)
+    assert.equal(liveFps, 50)
+    assert.equal(syncedFps, 50)
 
     // Disabling hold unmounts cfg.json
-    await env.setStartup(p.dir, false, 48, "B")
+    assert.equal(await env.setStartup(p.dir, false, 50, "B"), true)
     assert.equal(cleared, true)
+    assert.equal(bootInstalled, false)
+    for (const legacy of [45, 48]) {
+      assert.equal(await env.setLevel(legacy, 'B'), true, 'historical native FPS must remain restorable')
+      assert.equal(liveFps, legacy)
+    }
 
     probeOk=false
     const before=nativeCalls
-    assert.equal(await env.setLevel(45,'C'),false)
+    assert.equal(await env.setLevel(40,'C'),false)
     assert.equal(nativeCalls,before)
     assert.equal(dbgCalls,0)
     console.log('PASS X6 Pro direct fpsctl, cfg bind-mount sync and cleanup, C probe rejection')
