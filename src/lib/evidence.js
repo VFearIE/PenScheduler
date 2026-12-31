@@ -48,7 +48,7 @@ const SYSTEM=[
 '/etc/asound.conf','/usr/share/alsa/alsa.conf']
 const SYSTEM_RESOLVED=SYSTEM.filter(p=>!p.startsWith('/proc/')).flatMap(p=>[p,'/rom'+p]).concat([
 '/sys/firmware/devicetree/base/compatible','/sys/firmware/devicetree/base/model','/userdata/cfg/input-event-daemon.conf'])
-const AUDIO_HISTORY=['audio-diagnostics/events.0.jsonl','audio-diagnostics/events.1.jsonl','audio-diagnostics/latest.json','audio-diagnostics/fault.json','audio-diagnostics/enabled.json','audio-diagnostics/active.json']
+const AUDIO_HISTORY=['audio-diagnostics/events.0.jsonl','audio-diagnostics/events.1.jsonl','audio-diagnostics/latest.json','audio-diagnostics/fault.json','audio-diagnostics/enabled.json','audio-diagnostics/active.json','audio-diagnostics/player-fault.json']
 const OWN=['touch_gain_mode','touch_gain_factor','touch_gain_seen','touch.resume','touch-boot.sh',
 'events.0.json','events.1.json','hold.events','hold.events.1','boot.sh','smooth.sh','awake-boot.sh','pen-tip-boot.sh',
 'target_fps','model_mode','layout_mode','extreme_mode','silent_mode','sleep_mode','sleep_seen','pen_tip_mode','pen_tip_seen',
@@ -447,13 +447,23 @@ function touchEvidence(files,dir,options){
     return out
 }
 function silentHistoryEvidence(files,dir){
- const out={automatic_capture:true,acoustic_verification:false,records:0,events:{},boots:[],last_observation:null,last_fault:null,last_enabled:null,last_active_playback:null,sources:[],missing:[]}
+ const out={automatic_capture:true,acoustic_verification:false,records:0,events:{},boots:[],last_observation:null,last_fault:null,last_enabled:null,last_active_playback:null,last_player_error:null,sources:[],missing:[]}
  const clean=r=>{
   if(!r||r.schema!==1||typeof r.event!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(r.event))return null
   const value={event:r.event}
   for(const k of ['mono_ms','wall_ms','sequence','pid','pid_start','baseline','backend'])if(Number.isSafeInteger(r[k])&&r[k]>=-1)value[k]=r[k]
   for(const k of ['detail','reason'])if(typeof r[k]==='string'&&/^[a-zA-Z0-9_. -]{0,80}$/.test(r[k]))value[k]=r[k]
   if(typeof r.boot_id==='string'&&/^[a-f0-9-]{36}$/.test(r.boot_id))value.boot_id=r.boot_id
+  if(r.event==='player-error'){
+   value.errors=Array.isArray(r.errors)?r.errors.slice(0,8).map(e=>{
+    const v={};if(!e||typeof e!=='object')return v
+    for(const k of ['source','category','message_tag','code_field'])if(typeof e[k]==='string'&&/^[a-zA-Z0-9_.-]{1,64}$/.test(e[k]))v[k]=e[k]
+    for(const k of ['raw_backend_code','errno'])if(Number.isSafeInteger(e[k])&&e[k]>=-2147483648&&e[k]<=2147483647)v[k]=e[k]
+    if(typeof e.preexisting==='boolean')v.preexisting=e.preexisting
+    return v
+   }):[]
+   value.cause_proven=false
+  }
   return value
  }
  for(const name of AUDIO_HISTORY){
@@ -472,6 +482,7 @@ function silentHistoryEvidence(files,dir){
     if(name.endsWith('/fault.json'))out.last_fault=row
     if(name.endsWith('/enabled.json'))out.last_enabled=row
     if(name.endsWith('/active.json'))out.last_active_playback=row
+    if(name.endsWith('/player-fault.json'))out.last_player_error=row
    }
    out.sources.push({path:name,records:valid,sha256:f.captured_sha256})
   }catch(_){out.missing.push({path:name,reason:'invalid-history'})}

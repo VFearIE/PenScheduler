@@ -252,6 +252,293 @@ static int sd_publish(int dir, const char *name, const char *next,
     errno = error;
     return result;
 }
+/* Bounded original-player diagnostics: only fixed tags and labeled integers
+ * survive parsing. No raw lines, filenames, URLs, media data or subprocesses. */
+#define SD_PLAYER_TAIL 65536U
+#define SD_PLAYER_ERRORS 8U
+#ifdef PS_SPEAKER_RECORDER_TEST
+#define SD_PLAYER_DIR "/tmp/ps-speaker-recorder-test/playerlogs"
+#define SD_PLAYER_PROC "/tmp/ps-speaker-recorder-test/playerproc"
+#else
+#define SD_PLAYER_DIR "/userdata/applog"
+#define SD_PLAYER_PROC "/proc"
+#endif
+struct sd_player_error {
+    const char *source, *category, *message, *code_field;
+    int code, has_code, err, has_errno, preexisting;
+    unsigned long long inode, offset, device;
+};
+struct sd_player {
+    struct sd_player_error errors[SD_PLAYER_ERRORS];
+    unsigned int count;
+    unsigned long long signature;
+};
+static int sd_player_directory(void)
+{
+    char path[] = SD_PLAYER_DIR;
+    int fd = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return -1;
+    char *part = path + 1;
+    for (;;) {
+        char *slash = strchr(part, '/');
+        if (slash) *slash = 0;
+#ifdef PS_SPEAKER_RECORDER_TEST
+        int allow_tmp = !strcmp(part, "tmp");
+#else
+        int allow_tmp = 0;
+#endif
+        int next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+        close(fd); fd = next;
+        if (fd < 0) return -1;
+        if (!allow_tmp && !sd_dir_ok(fd, 0)) { close(fd); errno = EPERM; return -1; }
+        if (!slash) return fd;
+        part = slash + 1;
+    }
+}
+static int sd_player_logname(const char *name)
+{
+    if (strlen(name) != 27 || strncmp(name, "DictPen_", 8) || name[16] != '_' || strcmp(name + 23, ".log")) return 0;
+    for (size_t i = 8; i < 23; i++)
+        if (i != 16 && (name[i] < '0' || name[i] > '9')) return 0;
+    return 1;
+}
+static int sd_player_miniapp(char name[28])
+{
+    int root = open(SD_PLAYER_PROC, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (root < 0) return -1;
+    DIR *proc = fdopendir(root);
+    if (!proc) { close(root); return -1; }
+    struct dirent *e; unsigned int entries = 0, pids = 0;
+    int found = 0;
+    while ((e = readdir(proc)) && entries++ < 512 && pids < 128) {
+        if (!sd_number_name(e->d_name, "", 0) || strlen(e->d_name) > 10) continue;
+        pids++;
+        int pid = openat(root, e->d_name, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+        if (pid < 0) continue;
+        int comm = openat(pid, "comm", O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+        char text[32] = {0}; ssize_t n = comm < 0 ? -1 : read(comm, text, sizeof(text) - 1);
+        if (comm >= 0) close(comm);
+        if (n != 8 || memcmp(text, "miniapp\n", 8)) { close(pid); continue; }
+        int fds = openat(pid, "fd", O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+        close(pid);
+        if (fds < 0) continue;
+        char target[160]; n = readlinkat(fds, "1", target, sizeof(target) - 1); close(fds);
+        if (n < 0 || (size_t)n >= sizeof(target) - 1) continue;
+        target[n] = 0;
+        /* fd1 is inspected only; never open it or its unchecked target. */
+        const char prefix[] = "/userdata/applog/";
+        if (strncmp(target, prefix, sizeof(prefix) - 1) || !sd_player_logname(target + sizeof(prefix) - 1)) continue;
+        memcpy(name, target + sizeof(prefix) - 1, 28); found = 1; break;
+    }
+    closedir(proc); return found;
+}
+static int sd_player_integer(const char *line, const char *label, int *value)
+{
+    const char *p = line;
+    while ((p = strstr(p, label))) {
+        if (p > line && p[-1] != ' ' && p[-1] != '\t' && p[-1] != '[' &&
+            p[-1] != '(' && p[-1] != ',' && p[-1] != ':' && p[-1] != '"') { p++; continue; }
+        p += strlen(label);
+        if (*p == '"') p++;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p != '=' && *p != ':' && *p != '(') continue;
+        p++; while (*p == ' ' || *p == '\t') p++;
+        if (!(*p >= '0' && *p <= '9') && !(*p == '-' && p[1] >= '0' && p[1] <= '9')) continue;
+        errno = 0; char *end; long v = strtol(p, &end, 10);
+        if (!errno && v >= INT_MIN && v <= INT_MAX &&
+            (!*end || *end == ' ' || *end == '\t' || *end == ',' || *end == ')' || *end == ']' || *end == ';' || *end == '}')) {
+            *value = (int)v; return 1;
+        }
+    }
+    return 0;
+}
+static const char *sd_player_message(const char *line)
+{
+    static const struct { const char *text, *tag; } messages[] = {
+        {"Device or resource busy", "device-busy"}, {"Permission denied", "permission-denied"},
+        {"Invalid argument", "invalid-argument"}, {"Input/output error", "io-error"},
+        {"Broken pipe", "broken-pipe"}, {"resource writing", "resource-writing"},
+        {"missing plugin", "missing-plugin"}, {"not-negotiated", "not-negotiated"},
+        {"stream error", "stream-error"}
+    };
+    for (size_t i = 0; i < sizeof(messages)/sizeof(messages[0]); i++)
+        if (strstr(line, messages[i].text)) return messages[i].tag;
+    return "unspecified";
+}
+static void sd_player_line(struct sd_player *p, const char *line, const char *source,
+                           const struct stat *st, unsigned long long offset, int preexisting)
+{
+    static const struct { const char *text, *tag; } categories[] = {
+        {"GST_PLAYER error from element", "gstreamer-element-error"},
+        {"Error received from element", "gstreamer-element-error"},
+        {"onError code=", "video-error-event"},
+        {"avcodec_open2 videoCodec failed", "video-decoder-open-error"},
+        {"streamComponentOpen video failed", "video-component-open-error"},
+        {"streamComponentOpen audio failed", "audio-component-open-error"},
+        {"av_read_frame failed", "read-frame-error"},
+        {"avcodec_open2=error", "decoder-open-error"},
+        {"avformat_find_stream_info=error", "stream-info-error"},
+        {"Audio open error", "audio-open-error"}, {"snd_pcm_open error", "alsa-open-error"},
+        {"audioOutputErrorType", "audio-output-error"}, {"mediaPlayerError", "media-player-error"},
+        {"avformat_open_input error", "demux-open-error"}, {"avcodec_open2 error", "decoder-open-error"},
+        {"find_stream_info error", "stream-info-error"}, {"av_read_frame error", "read-frame-error"},
+        {"streamDecoder init failed", "decoder-init-error"}, {"read packet error", "read-packet-error"}
+    };
+    const char *category = NULL, *anchor = NULL;
+    for (size_t i = 0; i < sizeof(categories)/sizeof(categories[0]); i++) {
+        anchor = strstr(line, categories[i].text);
+        if (anchor) { category = categories[i].tag; break; }
+    }
+    if (!category && strstr(line, "GST_PLAYER") && (anchor = strstr(line, "error from element")))
+        category = "gstreamer-element-error";
+    if (!category) return; /* In particular bare ERROR/shm/startup chatter. */
+    struct sd_player_error e = { .source = source, .category = category,
+        .message = sd_player_message(anchor), .inode = (unsigned long long)st->st_ino,
+        .device = (unsigned long long)st->st_dev, .offset = offset, .preexisting = preexisting };
+    e.has_errno = sd_player_integer(anchor, "errno", &e.err);
+    static const char *const labels[] = { "raw_backend_code", "errorCode", "code", "ret", "result", "audioOutputErrorType", "mediaPlayerError" };
+    for (size_t i = 0; i < sizeof(labels)/sizeof(labels[0]) && !e.has_code; i++) {
+        e.has_code = sd_player_integer(anchor, labels[i], &e.code);
+        if (e.has_code) e.code_field = labels[i];
+    }
+    /* A successful status field is not a playback fault. Explicit error phrases
+     * remain evidence even if no numeric code was logged by the vendor. */
+    if ((!strcmp(category, "audio-output-error") || !strcmp(category, "media-player-error")) &&
+        (!e.has_code || e.code == 0)) return;
+    if (p->count == SD_PLAYER_ERRORS) {
+        memmove(p->errors, p->errors + 1, (SD_PLAYER_ERRORS - 1) * sizeof(e)); p->count--;
+    }
+    p->errors[p->count++] = e;
+}
+static void sd_player_source(struct sd_buf *b, struct sd_player *p, int dir,
+                             const char *name, const char *source, int preexisting)
+{
+    sd_add(b, "{\"source\":\"%s\"", source);
+    if (!name) { sd_add(b, ",\"status\":\"not-found\"}"); return; }
+    int fd = dir < 0 ? -1 : openat(dir, name, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) { sd_add(b, ",\"status\":\"unavailable\"}"); return; }
+    struct stat st;
+    if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_uid != 0 || st.st_nlink != 1 ||
+        (st.st_mode & 0022) || st.st_size < 0) {
+        close(fd); sd_add(b, ",\"status\":\"unsafe\"}"); return;
+    }
+    static struct { unsigned long long inode, device, initial_size; int valid; } cursors[2];
+    unsigned int slot = !strcmp(source, "miniapp");
+    if (!cursors[slot].valid || cursors[slot].inode != (unsigned long long)st.st_ino ||
+        cursors[slot].device != (unsigned long long)st.st_dev ||
+        (unsigned long long)st.st_size < cursors[slot].initial_size) {
+        cursors[slot].inode = (unsigned long long)st.st_ino;
+        cursors[slot].device = (unsigned long long)st.st_dev;
+        cursors[slot].initial_size = (unsigned long long)st.st_size;
+        cursors[slot].valid = 1;
+    }
+    preexisting = (unsigned long long)st.st_size <= cursors[slot].initial_size;
+    size_t size = st.st_size > SD_PLAYER_TAIL ? SD_PLAYER_TAIL : (size_t)st.st_size;
+    off_t start = st.st_size - (off_t)size;
+    char *tail = malloc(size + 1);
+    if (!tail) { close(fd); sd_add(b, ",\"status\":\"unavailable\"}"); return; }
+    ssize_t n = pread(fd, tail, size, start); close(fd);
+    if (n != (ssize_t)size) { free(tail); sd_add(b, ",\"status\":\"changed\"}"); return; }
+    sd_add(b, ",\"status\":\"ok\",\"inode\":%llu,\"device\":%llu,\"size\":%llu,\"mtime_sec\":%lld,\"mtime_nsec\":%ld,\"tail_bytes\":%zu,\"preexisting\":%s}",
+        (unsigned long long)st.st_ino, (unsigned long long)st.st_dev, (unsigned long long)st.st_size,
+        (long long)st.st_mtim.tv_sec, st.st_mtim.tv_nsec, size, preexisting ? "true" : "false");
+    tail[size] = 0;
+    size_t pos = 0;
+    if (start) { while (pos < size && tail[pos] != '\n') pos++; if (pos < size) pos++; }
+    while (pos < size) {
+        size_t begin = pos;
+        while (pos < size && tail[pos] != '\n') pos++;
+        if (pos == size) break; /* Never parse a partial final log write. */
+        tail[pos++] = 0;
+        /* Oversized or embedded-NUL lines are ignored, never truncated into a match. */
+        if (pos - begin <= 2048 && !memchr(tail + begin, 0, pos - begin - 1))
+            sd_player_line(p, tail + begin, source, &st, (unsigned long long)start + begin,
+                (unsigned long long)start + begin < cursors[slot].initial_size);
+    }
+    free(tail);
+}
+static unsigned long long sd_player_hash(unsigned long long h, unsigned long long v)
+{
+    for (unsigned int i = 0; i < 8; i++) { h ^= v & 255; h *= 1099511628211ULL; v >>= 8; }
+    return h;
+}
+static unsigned long long sd_player_identity(const struct sd_player_error *e)
+{
+    unsigned long long h = 1469598103934665603ULL;
+    const char *tokens[] = { e->source, e->category, e->message };
+    for (unsigned int i = 0; i < 3; i++) {
+        for (const unsigned char *s = (const unsigned char *)tokens[i]; *s; s++)
+            h = sd_player_hash(h, *s);
+    }
+    h = sd_player_hash(h, e->code_field ? (unsigned char)e->code_field[0] : 0);
+    h = sd_player_hash(h, e->device); h = sd_player_hash(h, e->inode);
+    h = sd_player_hash(h, e->offset); h = sd_player_hash(h, e->has_code);
+    h = sd_player_hash(h, (unsigned int)e->code); h = sd_player_hash(h, e->has_errno);
+    return sd_player_hash(h, (unsigned int)e->err);
+}
+static void sd_player_errors(struct sd_buf *b, const struct sd_player *p)
+{
+    sd_add(b, "[");
+    for (unsigned int i = 0; i < p->count; i++) {
+        const struct sd_player_error *e = &p->errors[i];
+        sd_add(b, "%s{\"source\":\"%s\",\"category\":\"%s\",\"message_tag\":\"%s\",\"raw_backend_code\":", i ? "," : "", e->source, e->category, e->message);
+        if (e->has_code) sd_add(b, "%d", e->code); else sd_add(b, "null");
+        sd_add(b, ",\"code_field\":");
+        if (e->code_field) sd_string(b, e->code_field, 32); else sd_add(b, "null");
+        sd_add(b, ",\"errno\":"); if (e->has_errno) sd_add(b, "%d", e->err); else sd_add(b, "null");
+        sd_add(b, ",\"device\":%llu,\"inode\":%llu,\"line_offset\":%llu,\"preexisting\":%s,\"event_signature\":\"%016llx\"}", e->device, e->inode, e->offset, e->preexisting ? "true" : "false", sd_player_identity(e));
+    }
+    sd_add(b, "]");
+}
+static void sd_player_observe(struct sd_buf *b, struct sd_player *p)
+{
+    static int observed;
+    int dir = sd_player_directory();
+    char miniapp[28]; int found = sd_player_miniapp(miniapp);
+    sd_add(b, ",\"player\":{\"tail_limit\":%u,\"error_limit\":%u,\"proc_entry_limit\":512,\"proc_pid_limit\":128,\"miniapp_status\":\"%s\",\"sources\":[", SD_PLAYER_TAIL, SD_PLAYER_ERRORS, found < 0 ? "unavailable" : found ? "found" : "not-found");
+    sd_player_source(b, p, dir, "SoundPlayer.log", "soundplayer", !observed);
+    sd_add(b, ","); sd_player_source(b, p, dir, found == 1 ? miniapp : NULL, "miniapp", !observed);
+    if (dir >= 0) close(dir);
+    sd_add(b, "],\"errors\":"); sd_player_errors(b, p); sd_add(b, "}");
+    unsigned long long h = 1469598103934665603ULL;
+    for (unsigned int i = 0; i < p->count; i++) {
+        const struct sd_player_error *e = &p->errors[i];
+        h = sd_player_hash(h, sd_player_identity(e));
+    }
+    p->signature = h; observed = 1;
+}
+static int sd_player_publish(int dir, const struct sd_player *p, const char *boot,
+                              const char *generation, unsigned long long seq,
+                              long long mono_ms, long long wall_ms)
+{
+    if (!p->count) return 0;
+    /* sd_file validates ownership, mode, type, hardlinks and bounded size before
+     * reading or replacing evidence. Dedup survives recorder restarts. */
+    int old = sd_file(dir, "player-fault.json");
+    if (old < 0) return -1;
+    char *previous = malloc(SD_CAP + 1);
+    if (!previous) { close(old); return -1; }
+    ssize_t n = pread(old, previous, SD_CAP, 0); close(old);
+    if (n < 0) { free(previous); return -1; }
+    previous[n] = 0;
+    /* Removing/aging-out a source must not re-publish remaining old events.
+     * Any newly observed normalized event is enough to retain a new batch. */
+    int new_event = 0;
+    for (unsigned int i = 0; i < p->count; i++) {
+        char marker[80]; snprintf(marker, sizeof(marker), "\"event_signature\":\"%016llx\"", sd_player_identity(&p->errors[i]));
+        if (!strstr(previous, marker)) new_event = 1;
+    }
+    free(previous);
+    if (!new_event) return 0;
+    struct sd_buf evidence = {0};
+    sd_add(&evidence, "{\"schema\":1,\"input_signature\":\"%016llx\",\"event\":\"player-error\",\"boot_id\":", p->signature);
+    sd_string(&evidence, boot, 80); sd_add(&evidence, ",\"generation\":"); sd_string(&evidence, generation, 144);
+    sd_add(&evidence, ",\"sequence\":%llu,\"mono_ms\":%lld,\"wall_ms\":%lld,\"code_semantics\":\"vendor-backend-not-inferred-errno-or-cause\",\"errors\":", seq, mono_ms, wall_ms);
+    sd_player_errors(&evidence, p); sd_add(&evidence, "}\n");
+    if (evidence.failed) { errno = EOVERFLOW; return -1; }
+    return sd_publish(dir, "player-fault.json", "player-fault.next", &evidence);
+}
+
 static void sd_record(const char *event, const char *detail, int selected,
                       const struct snd_ctl_elem_id *id, unsigned int backend,
                       const char *reason, int baseline)
@@ -301,6 +588,8 @@ static void sd_record(const char *event, const char *detail, int selected,
         sd_add(&b, ",\"control\":"); sd_control(&b, selected, id); sd_add(&b, "}");
     } else sd_add(&b, "null");
     size_t compact_prefix = b.used;
+    struct sd_player player = {0};
+    sd_player_observe(&b, &player);
     sd_cards(&b); sd_add(&b, "}\n");
     struct sd_buf row = {0};
     if (compact_prefix < 2048) {
@@ -333,6 +622,9 @@ static void sd_record(const char *event, const char *detail, int selected,
     if (lseek(a, 0, SEEK_END) < 0 || write(a, row.text, row.used) != (ssize_t)row.used) {
         (void)ftruncate(a, st.st_size); fault = 1; goto done;
     }
+    if (sd_player_publish(dir, &player, boot, generation, sequence,
+        mr < 0 ? -1LL : (long long)mono.tv_sec * 1000 + mono.tv_nsec / 1000000,
+        wr < 0 ? -1LL : (long long)wall.tv_sec * 1000 + wall.tv_nsec / 1000000) < 0) fault = 1;
     if (!strcmp(event, "hold-acquired") && sd_publish(dir, "enabled.json", "enabled.next", &b) < 0) fault = 1;
     if (b.running && sd_publish(dir, "active.json", "active.next", &b) < 0) fault = 1;
     if (abnormal && (ftruncate(ft, 0) < 0 || write(ft, b.text, b.used) != (ssize_t)b.used ||

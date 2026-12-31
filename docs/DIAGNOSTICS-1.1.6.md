@@ -51,3 +51,13 @@
 离线提取：`python3 tools/extract_evidence.py 日志.json 新输出目录`。输出原件与INDEX.json，校验captured/original摘要；不会执行提取出的脚本。最终样本提取结果为34文件项、20份verified、0份invalid、7组诊断。
 
 公网2,479,709字节测试数据存储精确回读，轻量列表514字节。该测试含明确synthetic字段，不作为真实机型适配样本。增大容量不意味着所有适配都能免真机：音频声学效果、持续唤醒和未知原生布局仍需设备验证；本轮优先解决“缺原厂原字节/缺控件/缺失败上下文”这些日志本应能解决的问题。
+
+## 1.1.7 原厂播放器错误增量
+
+沿用守护原有30秒健康采样，不新增播放、快速轮询或采集用户动作。每次记录最多读取SoundPlayer固定日志及严格识别的miniapp stdout普通日志各64KiB，只解析完整≤2048字节行、最多8条已知播放器错误。固定标签识别原厂Error received from element/code(100)、onError code、FFmpeg准备/读取失败、audioOutputErrorType与mediaPlayerError等；明确字段的signedint保留，errno仅取明确errno字段，不由code100或错误文案推测。零值状态不作故障，启动shm或裸ERROR不采集。
+
+latest快照含来源可用性、文件身份/大小/时间元数据及脱敏错误；新故障独立保存audio-diagnostics/player-fault.json≤32KiB，正常health、restore、off及日志源消失不覆盖。原先6份历史扩为7份；总计57固定原件+13技术分段=70项，上传预算保持raw4MiB/JSON6MiB。日志源必须root普通单链接、不可group/other写；逐层拒软链接，miniapp fd1仅允许固定日志命名，不打开管道/fd1本身。
+
+不保存完整行、URL、文件名、账号、token或音频字节；指纹只基于技术标签、代码及文件身份。首次观察/轮转后已有错误标preexisting，不视为本次故障或调度器导致。错误快照不能替代实际播放现场，也不能据相同文案认定同因。记录失败不改变原音频控制返回。
+
+原位恢复保护为独立控制优化：健康维护失败同轮只重开一次，显式disable遇现役中断时请求m；只写OFF和重新验证原身份/基线/锁，从不为修复写Enable。持续失败仍原30秒退避，status保持观察。该变化未通过播放复现验证“数据错误”根因。

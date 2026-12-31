@@ -475,6 +475,20 @@ static int reopen_control(struct snd_ctl_elem_id *route,
     return fd;
 }
 
+/* Retry a broken descriptor once in the same health pass. Never restore the
+ * original Enable value as a repair, never replace the saved baseline, and
+ * keep status queries observational. Identity and lock checks stay mandatory. */
+static int repair_control(int control, struct snd_ctl_elem_id *route,
+                          const struct route_identity *identity)
+{
+    if (control >= 0 && maintain(control, route) == 0) return control;
+    if (control >= 0) {
+        history("control-fail", "before-reopen", control, route);
+        close(control);
+    }
+    return reopen_control(route, identity);
+}
+
 static int hold(int control, const struct snd_ctl_elem_id *selected)
 {
     struct snd_ctl_elem_id route = *selected;
@@ -533,13 +547,9 @@ static int hold(int control, const struct snd_ctl_elem_id *selected)
         if (now < 0) break;
         if (!ready || now >= due) {
             history("health", "before-maintain", control, control >= 0 ? &route : NULL);
-            if (control < 0) {
-                control = reopen_control(&route, &identity);
-            } else if (maintain(control, &route) < 0) {
-                history("control-fail", "maintain", control, &route);
-                close(control); control = -1;
-                /* Reopen at the next 30s timeout, avoiding a failing-driver spin. */
-            }
+            control = repair_control(control, &route, &identity);
+            /* One immediate reopen attempt; persistent failures still wait for
+             * the original 30s deadline, with no tight retry or Enable write. */
             due = now + HEALTH_MS;
         }
         if (!(inputs[0].revents & POLLIN)) continue;
@@ -549,6 +559,11 @@ static int hold(int control, const struct snd_ctl_elem_id *selected)
         if (receive(client, &command)) {
             if (command == 's') {
                 answer = held_off(control, &route) ? '1' : '2';
+            } else if (command == 'm') {
+                history("repair", "requested-off-only", control, control >= 0 ? &route : NULL);
+                control = repair_control(control, &route, &identity);
+                answer = held_off(control, &route) ? '1' : '2';
+                history(answer == '1' ? "repair" : "repair-fail", "verified-off-only", control, control >= 0 ? &route : NULL);
             } else if (command == 'r') {
                 history("restore", "attempt", control, control >= 0 ? &route : NULL);
                 if (own_lock(control, &route) == 0 &&
@@ -597,6 +612,17 @@ int main(int argc, char **argv)
         if (blocked < 0 || saved < 0)
             return 1;
         puts(blocked == 1 ? "blocked" : (blocked == 2 || saved) ? "interrupted" : "ready");
+        return 0;
+    }
+    if (!strcmp(argv[1], "repair")) {
+        unsigned int previous;
+        int saved = saved_route(&previous);
+        if (saved != 1) { close(fd); return 1; }
+        diag_baseline = (int)previous;
+        int result = request('m');
+        close(fd);
+        if (result != 1) return 1;
+        puts("blocked");
         return 0;
     }
     if (!strcmp(argv[1], "restore")) {

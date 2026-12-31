@@ -16,6 +16,9 @@ try:
     binary = BASE/'recorder'
     subprocess.run(['gcc','-std=gnu11','-Wall','-Wextra','-Werror',str(ROOT/'tests/speaker-recorder.c'),'-o',str(binary)], check=True)
     (BASE/'boot').write_text(BOOT1+'\n')
+    # Player test seams prevent any reads of real production player logs/proc.
+    (BASE/'playerlogs').mkdir(mode=0o700)
+    (BASE/'playerlogs/SoundPlayer.log').write_text('Audio open error ret=-16 errno=16 Device or resource busy\n')
     pcm = BASE/'proc/card0/pcm0p/sub0'
     pcm.mkdir(parents=True)
     (pcm/'info').write_text('card: 0\ndevice: 0\nsubdevice: 0\nstream: PLAYBACK\nname: PRIVATE-NAME\nserial: PRIVATE-SERIAL\n')
@@ -87,7 +90,7 @@ try:
     assert (D/'events.0.jsonl').read_bytes().startswith(before)
     # Every write target rejects links, nonregular objects and oversized files.
     victim=BASE/'victim'; victim.write_bytes(b'UNTOUCHED'); victim.chmod(0o600)
-    names=['recorder.lock','events.0.jsonl','events.1.jsonl','latest.json','latest.next','fault.json','fault.next','enabled.json','enabled.next','active.json','active.next']
+    names=['recorder.lock','events.0.jsonl','events.1.jsonl','latest.json','latest.next','fault.json','fault.next','enabled.json','enabled.next','active.json','active.next','player-fault.json','player-fault.next']
     for name in names:
         event='drift' if name.startswith('fault') else 'hold-acquired'
         for kind in ['symlink','hardlink','directory','fifo','mode','oversize']:

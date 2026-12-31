@@ -131,7 +131,19 @@ fi
 case "${1:-}" in status|disable|restore|boot) ;; *) echo 'error command'; exit 0;; esac
 [ ! -L "$state/transaction" ] || exit 1
 exec 9>"$state/transaction"
-flock -n 9 || { echo 'error busy'; exit 0; }
+# Explicit restore may meet the watcher's short status/spawn transaction.
+# Wait at most one second rather than randomly failing the reset; never steal
+# a lock from a slow or stuck operation. Ordinary status remains nonblocking.
+if [ "$1" = restore ]; then
+    acquired=
+    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        if flock -n 9; then acquired=1; break; fi
+        sleep 0.05
+    done
+    [ -n "$acquired" ] || { echo 'error busy'; exit 0; }
+else
+    flock -n 9 || { echo 'error busy'; exit 0; }
+fi
 
 stop_owned_retry() {
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
@@ -167,6 +179,12 @@ disable() {
     resetting && return 1
     [ ! -L "$state/enabled" ] || return 1
     : > "$state/enabled"
+    if [ "$current" != blocked ] && owned holder.pid; then
+        # Reassert OFF inside the verified existing holder. Never restore its
+        # baseline or kill a live owner merely because a repair was rejected.
+        current=$(route repair) || return 1
+        [ "$current" = blocked ] || return 1
+    fi
     if [ "$current" != blocked ] && ! owned holder.pid; then
         setsid "$loader" "$assets/speaker-route" hold </dev/null >/dev/null 2>&1 9>&- &
         launched=$!

@@ -19,8 +19,8 @@ async function run(title,fn){await fn();console.log('ok '+(++count)+' '+title)}
 await run('binary, NUL, non UTF-8 and CRLF survive trimmed transport',async()=>{
  const bytes=Buffer.from([0,255,128,13,10,35,33,10,65,0]),cmds=[]
  const out=await collectEvidenceInfo(async cmd=>{cmds.push(cmd);return frame(name(cmd),name(cmd).startsWith('file')?file(bytes):'TECHNICAL=1').replace(/\n/g,'\r\n').trim()},dir)
- assert.equal(out.complete,true);assert.equal(out.files.length,56)
- assert.equal(out.summary.sections_total,69);assert.equal(out.summary.sections_ok,69);assert.equal(out.summary.complete,true);assert.equal(out.summary.bytes,Buffer.byteLength(JSON.stringify(out)))
+ assert.equal(out.complete,true);assert.equal(out.files.length,57)
+ assert.equal(out.summary.sections_total,70);assert.equal(out.summary.sections_ok,70);assert.equal(out.summary.complete,true);assert.equal(out.summary.bytes,Buffer.byteLength(JSON.stringify(out)))
  for(const f of out.files){assert.equal(f.status,'complete');assert.deepEqual(Buffer.from(f.raw_base64,'base64'),bytes);assert.equal(f.captured_sha256,sha(bytes))}
  assert.deepEqual(Object.keys(out.sections),['identity','power-context','power-state','runtime','audio-state','amplifiers','input','topology','power-topology','libraries','touch-layout','screen','audio'])
  for(const cmd of cmds)execFileSync('/bin/sh',['-n'],{input:cmd})
@@ -186,7 +186,7 @@ await run('input identity includes only fixed DT properties and no event-stream 
  for(const field of ['modalias','id/bustype','id/vendor','id/product','id/version','driver','of_node','touchscreen-size-x','touchscreen-size-y','touchscreen-swapped-x-y'])assert(input.includes(field),field)
  assert.match(input,/ABS_RESOLUTION=unavailable-without-EVIOCGABS/)
  assert(!/head[^\n]*\/dev\/input|cat[^\n]*\/dev\/input|udevadm|getevent|evtest/.test(input))
- assert.equal(cmds.length,69);assert(cmds.every(c=>!c.includes('touchboot*')))
+ assert.equal(cmds.length,70);assert(cmds.every(c=>!c.includes('touchboot*')))
 })
 await run('new touch settings retain canonical-path privacy under parent symlink replacement',async()=>{
  const root=mkdtempSync(join(tmpdir(),'evidence-touch-private-')),privateDir=join(root,'private'),link=join(root,'data');mkdirSync(privateDir)
