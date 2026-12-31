@@ -2,15 +2,15 @@
 
 界面开发请参考[弹窗进退场与增强卡片动效规范](docs/GUI-MOTION.md)。
 
-有道词典笔 Falcon / miniapp 帧率与系统增强工具。当前开发版本 **1.1.7**，计划发行日期 **2027-01-04**；GUI Preview 已合入本地主线，尚未发布。正式下载仍为 **1.1.6**。项目原创代码使用 **GPL-3.0-or-later**；上游版权和第三方组件说明见 [NOTICE.md](NOTICE.md)。
+有道词典笔 Falcon / miniapp 帧率与系统增强工具。当前正式版本 **1.1.7**，版本标注发行日期 **2027-01-04**。项目原创代码使用 **GPL-3.0-or-later**；上游版权和第三方组件说明见 [NOTICE.md](NOTICE.md)。
 
 ## 下载与安装
 
-从 [1.1.6 Release](https://github.com/VFearIE/PenScheduler/releases/tag/v1.1.6) 下载 `PenScheduler-1.1.6.amr`，通过支持的 miniapp 安装器覆盖更新，保留已有设置。附件 `SHA256SUMS` 用于校验下载。不要安装下划线版本的 CLI 中间包。
+从 [1.1.7 Release](https://github.com/VFearIE/PenScheduler/releases/tag/v1.1.7) 下载 `PenScheduler-1.1.7.amr`，通过支持的 miniapp 安装器覆盖更新，保留已有设置。附件 `SHA256SUMS` 用于校验下载。不要安装下划线版本的 CLI 中间包。
 
 ## 功能
 
-- 60、48、45、30、20、10 六档目标帧率。
+- 60、50、40、30、20、10 六档目标帧率，保留旧45/48设置读取与恢复兼容。
 - 点选立即反馈；后台 240ms 合并及 1.2 秒最小提交间隔，旧回执不覆盖新选择。
 - “开机保持设置”统一恢复帧率、极致模式和已选择的无声模式，支持旧脚本迁移与全新安装。
 - 两类动画测试、实时性能读数、可手选机型与 5 秒风险确认。
