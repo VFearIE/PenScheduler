@@ -66,6 +66,7 @@ export default {
             return this.modal+'/'+this.title
         },
         modalFrame(){return !!this.popup.modal&&this.popup.modal!=='assistWait'},
+        selectionBackdropVisible(){return ['layout','model'].includes(this.popup.modal)},
         popupShell(){return this.popup.phase==='out'?'sheetOut':this.popup.phase==='in'?'entered':''},
         popupContent(){return this.popup.phase==='out'?'contentOut':this.popup.phase==='in'?'contentIn':''},
         popupVeil(){return this.popup.phase==='out'?'veilOut':this.popup.phase==='in'?'veilFull':''},
@@ -253,6 +254,7 @@ export default {
     methods:{
         // The visible frame survives dismissal. Its timer never writes a business field.
         clearPopup(){
+            this._selectionBackdropTouch=null
             if(this._jobs){clearTimeout(this._jobs.popupFrame);delete this._jobs.popupFrame}
             const f=this.popup
             f.epoch++;f.modal='';f.phase='idle';f.title='';f.message='';f.action='';f.busy='';f.choice=''
@@ -542,7 +544,33 @@ echo READY`
             this.title=title;this.message=message||'';this.modal=type;this.entered=false
             this.later('sheet',()=>{this.entered=true},30)
         },
+        selectionBackdropPoint(event){
+            const point=event&&((event.touches&&event.touches[0])||(event.changedTouches&&event.changedTouches[0]))
+            if(!point)return null
+            const x=Number(point.clientX===undefined?point.pageX:point.clientX),y=Number(point.clientY===undefined?point.pageY:point.clientY)
+            return Number.isFinite(x)&&Number.isFinite(y)?{x,y}:null
+        },
+        beginSelectionBackdrop(event){
+            this._selectionBackdropIgnoreClickUntil=0
+            this._selectionBackdropTouch={modal:this.modal,epoch:this.popup.epoch,point:this.selectionBackdropPoint(event),at:Date.now(),moved:!!(event&&event.touches&&event.touches.length>1)}
+        },
+        moveSelectionBackdrop(event){
+            const gesture=this._selectionBackdropTouch,point=this.selectionBackdropPoint(event)
+            if(gesture&&(!gesture.point||!point||Math.abs(point.x-gesture.point.x)>12||Math.abs(point.y-gesture.point.y)>12))gesture.moved=true
+        },
+        cancelSelectionBackdrop(){this._selectionBackdropTouch=null;this._selectionBackdropIgnoreClickUntil=Date.now()+450},
+        clickSelectionBackdrop(){if(Date.now()<(this._selectionBackdropIgnoreClickUntil||0))return;this.closeSelectionBackdrop()},
+        endSelectionBackdrop(event){
+            const gesture=this._selectionBackdropTouch
+            if(!gesture)return
+            if(event&&event.touches&&event.touches.length){this.cancelSelectionBackdrop();return}
+            if(this.selectionBackdropPoint(event))this.moveSelectionBackdrop(event)
+            this.cancelSelectionBackdrop()
+            if(gesture.moved||Date.now()-gesture.at>1200||gesture.modal!==this.modal||gesture.epoch!==this.popup.epoch)return
+            this.closeSelectionBackdrop()
+        },
         closeSelectionBackdrop(){
+            this.cancelSelectionBackdrop()
             if(this.dead||!this.visible||this.startupScreen||this.busy||this.pendingFps||this._resetRunning)return
             if(!['layout','model'].includes(this.modal)||this.popup.modal!==this.modal||this.popup.phase!=='in')return
             this.dismiss()
