@@ -3,7 +3,7 @@ import json, os, sys, re, subprocess, shutil
 P=Path
 os.chdir(P(__file__).resolve().parents[1])
 pkg=json.loads(P('package.json').read_text(encoding='utf-8'))
-parts=['core','journal','assist','internal-debug','startup','speaker','awake','pen-tip','touch-gain','reset','desktop','page','actions','network','lifecycle']
+parts=['core','journal','assist','internal-debug','startup','speaker','awake','pen-tip','touch-gain','reset','desktop','recovery','page','actions','network','lifecycle']
 code='\n'.join(P('view/'+s+'.js').read_text(encoding='utf-8') for s in parts).replace('__VERSION__',pkg['version'])
 code=re.sub(r'^export \{[^\n]+\}\s*;?\s*$', '', code, flags=re.M)
 smooth=P('view/smooth.sh').read_text()

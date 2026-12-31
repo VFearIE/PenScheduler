@@ -60,6 +60,7 @@
             if(resolve)resolve(false)
         },
         pickFps(f){
+            if(this.recoveryReadOnly||this.recoveryMode){this.openRecovery();return false}
             if(this.resetBlocked){this.info('请先完成全部还原','上次还原尚未完成，请从全部还原重试。');return}
             if(!this.ready||!this.visible||this.dead||this.modal||!LEVELS.includes(f)||(this.busy && this.busy!=='fps'))return
             if(modelClass(this)==='D'){this.adaptationUnsupported('暂不支持类',D_CLASS_DESCRIPTION);return false}
@@ -179,11 +180,12 @@
             this.show('result',title,msg)
         })},
         askConfirm(action){
+            if(action==='reset'&&(this.recoveryMode||this.recoveryReadOnly||this._initFailed)){return this.prepareRecoveryReset()}
             if(!this.available()||!Object.prototype.hasOwnProperty.call(CONFIRM,action)) return
             const tip=action==='extreme' && this._p5 && modelClass(this)==='C' ? 'P5 普通 60 档已用 600 MHz。开启后其他档位也会优先保持 GPU 高频，让滚动和切页更流畅。帧率上限仍按所选档位。耗电和发热会增加，息屏或过热时降频。开机恢复由总开关控制。' : CONFIRM[action][1]
             this.action=action;this.show('confirm',CONFIRM[action][0],tip)
             if(action==='reset'){
-                this.resetLeft=10;this._resetDue=Date.now()+10000
+                this.resetLeft=typeof recoveryResetSeconds==='function'?recoveryResetSeconds(this):10;this._resetDue=Date.now()+this.resetLeft*1000
                 const tick=()=>{if(this.modal!=='confirm'||this.action!=='reset'||!this.visible||this.dead)return;this.resetLeft=Math.max(0,Math.ceil((this._resetDue-Date.now())/1000));if(this.resetLeft)this.later('resetTimer',tick,100)}
                 this.later('resetTimer',tick,100)
             }
@@ -191,6 +193,7 @@
         retryReset(){
             if(this.modal!=='resetFailed'||!this._resetAuthorized||this.busy||this.dead||!this.visible)return
             this.modal='';this.entered=false
+            if(typeof this.prepareRecoveryReset==='function'){this._resetAuthorized=false;return this.prepareRecoveryReset()}
             return this.executeReset()
         },
         executeReset(){
@@ -202,11 +205,22 @@
                 try{result=await completeReset(this)}catch(_){result={ok:false,step:this.resetStep||'解除系统调整'}}finally{this._resetRunning=false}
                 if(this.dead||!this.visible)return
                 if(result.ok){
+                    if(this.recoveryMode||this.recoveryReadOnly){
+                        this._resetAuthorized=false;this.recoveryMode=true;this.recoveryReadOnly=true
+                        this.recoveryStage='全部还原核验完成。可以重新读取进入应用，或保留界面后退出。'
+                        this.recoveryDetails='全部系统清理步骤已完成；偏好备份和诊断历史保持。'
+                        this.dismiss();return
+                    }
                     if(this.dir&&typeof readSleepState==='function')try{await readSleepState(this,{passive:true})}catch(_){this._sleepNeedsRead=true}
                     if(this.dead||!this.visible)return
                     this._resetAuthorized=false;this.info('全部还原完成','笔上调度的系统调整已解除，APP仍保留。现在可以停用或卸载APP。')
                 }
-                else this.show('resetFailed','全部还原未完成','未完成：'+result.step+'。尚不能确认系统调整已全部解除，请保留APP并重试；勿先卸载。')
+                else{
+                    this.resetReport=result
+                    if(typeof this.enterRecovery==='function')this.enterRecovery('全部还原尚未完成')
+                    this.recoveryDetails=typeof this.recoveryReportText==='function'?this.recoveryReportText(result):'未完成：'+result.step
+                    this.show('resetFailed','全部还原未完成',this.recoveryDetails||('未完成：'+result.step+'，请保留APP并重试；勿先卸载。'))
+                }
             })
         },
         runConfirmed(){

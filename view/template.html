@@ -1,6 +1,6 @@
 <template>
 <div class="page" :style="pageStyle">
-  <div class="bar" :style="barStyle">
+  <div class="bar" :style="barStyle" v-if="!recoveryMode">
     <div class="row" :style="{display:headerBrandVisible?'flex':'none'}">
       <div v-if="!railCompactBrand" class="brand"><div class="stroke short"></div><div class="stroke tall"></div><div class="stroke mid"></div></div>
       <text class="name" :style="railCompactBrand?{fontSize:'13px'}:{}">笔上调度</text>
@@ -25,7 +25,8 @@
       </div>
     </div>
   </div>
-  <div class="railClip" :style="railStyle">
+  <div v-if="!recoveryMode && (recoveryReadOnly || resetBlocked || _initFailed)" class="btn recoveryReturn" :style="{top:headerHeight+'px',width:Math.max(120,sw-20)+'px'}" @click="openRecovery"><text class="label">仅浏览 / 系统调整暂停 · 打开恢复与诊断</text></div>
+  <div v-if="!recoveryMode" class="railClip" :style="railStyle">
     <rail-surface class="railStretch" :ink="railInk" :vertical="isPortraitV" :style="railBox">
       <scroller class="rail" ref="mainRail" :key="railAxis" :style="railBox" :scroll-direction="isPortraitV ? 'vertical' : 'horizontal'" :scrollable="railActive && railRange > 0" show-scrollbar="false"
     :over-scroll="railPull" :over-fling="railFling" over-gravity="1600" :scroll-event-interval="12" offset-accuracy="1" @scroll="railEvents.move" @scrollend="railEvents.end">
@@ -180,6 +181,22 @@
       </scroller>
     </rail-surface>
   </div>
+  <scroller v-if="recoveryMode && !startupScreen" class="recoveryRoot" :style="{width:sw+'px',height:sh+'px',top:'0px'}" scroll-direction="vertical" show-scrollbar="true">
+    <div class="recoveryContent">
+      <text class="recoveryTitle">恢复与维护</text>
+      <text class="recoveryNote">{{ recoveryStage || '应用读取或系统调整尚未确认，自动恢复已暂停。' }}</text>
+      <text v-if="recoveryDetails" class="recoveryDetails">{{ recoveryDetails }}</text>
+      <text class="recoveryNote">这里可以诊断、重试和备份修复，不会自动恢复扬声器。只有全部还原核验成功，才表示可以安全卸载。</text>
+      <div class="btn primary" @click="retryStartupReading"><text class="white">重新读取并进入应用</text></div>
+      <div class="btn" @click="inspectRecovery"><text class="label">{{ recoveryBusy ? '正在检查…' : '检查目录与未完成步骤' }}</text></div>
+      <div class="btn" @click="showRecoveryReport"><text class="label">查看读取与还原报告</text></div>
+      <div v-if="!repairConfirmed" class="btn" @click="requestPreferenceRepair"><text class="label">备份并修复偏好数据</text></div>
+      <div v-if="repairConfirmed" class="between"><div class="btn half" @click="cancelPreferenceRepair"><text class="label">取消修复</text></div><div class="btn half primary" @click="repairPreferences"><text class="white">确认备份修复</text></div></div>
+      <div class="btn danger" @click="prepareRecoveryReset"><text class="white">全部还原 / 重试未完成还原</text></div>
+      <div class="btn" @click="enterReadOnlyHome"><text class="label">暂不处理，仅浏览界面</text></div>
+      <div v-if="ready && !_initFailed && !resetBlocked" class="btn" @click="closeRecovery"><text class="label">返回应用（未确认的功能仍暂停）</text></div>
+    </div>
+  </scroller>
   <scroller v-if="modal === 'assist'" scroll-direction="vertical" show-scrollbar="true" class="assistRoot" :class="assistCompact ? 'assistCompact' : ''" :style="pageStyle">
     <div class="assistScrollContent">
     <div class="assistHead" :style="assistHeaderStyle"><div class="motionBack" @click="closeAssist"><text class="motionArrow">&lt;</text></div><text class="motionTitle">开发者协助远程</text></div>
@@ -327,7 +344,7 @@
       </scroller>
       <div v-if="popup.modal === 'touchGainSettings'" class="between"><div class="btn half touchGainAction" @click="dismiss"><text class="label">取消</text></div><div class="btn half primary touchGainAction" @click="applyTouchGainSettings"><text class="white">保存应用</text></div></div>
       <div v-if="popup.modal === 'touchGainInfo'" class="btn primary" :class="touchGainInfoLeft ? 'silentWaiting' : ''" @click="closeTouchGainInfo"><text class="white">{{ touchGainInfoLeft ? '我已了解（'+touchGainInfoLeft+'s）' : '我已了解' }}</text></div>
-      <div v-if="popup.modal === 'startupFailed'"><div class="between"><div class="btn half" @click="dismiss"><text class="label">关闭提示</text></div><div class="btn half primary" @click="retryStartupReading"><text class="white">重新读取</text></div></div><div class="btn" style="margin-top:6px" @click="openStartupReset"><text class="label">全部还原指引</text></div></div>
+      <div v-if="popup.modal === 'startupFailed'"><div class="between"><div class="btn half" @click="dismiss"><text class="label">关闭提示</text></div><div class="btn half primary" @click="retryStartupReading"><text class="white">重新读取</text></div></div><div class="btn" style="margin-top:6px" @click="openStartupReset"><text class="label">打开恢复与修复</text></div></div>
       <div v-if="popup.modal === 'silentInfo'" class="btn primary" :class="silentInfoLeft ? 'silentWaiting' : ''" @click="closeSilentInfo"><text class="white">{{ silentInfoLeft ? '我已了解（'+silentInfoLeft+'s）' : '我已了解' }}</text></div>
       <div v-if="popup.modal === 'sleepInfo'" class="btn primary" :class="sleepInfoLeft ? 'silentWaiting' : ''" @click="closeSleepInfo"><text class="white">{{ sleepInfoLeft ? '我已知晓（'+sleepInfoLeft+'s）' : '我已知晓' }}</text></div>
       <div v-if="popup.modal === 'penTipInfo'" class="btn primary" :class="penTipInfoLeft ? 'silentWaiting' : ''" @click="closePenTipInfo"><text class="white">{{ penTipInfoLeft ? '我已知晓（'+penTipInfoLeft+'s）' : '我已知晓' }}</text></div>
@@ -347,7 +364,7 @@
         <div class="btn long primary" @click="uploadFromResult"><text class="white">上传运行日志</text></div>
       </div>
       <div v-if="popup.modal === 'unsupported'" class="between"><div class="btn half" @click="uploadFromUnsupported"><text class="label">上传运行日志</text></div><div class="btn half primary" @click="dismiss"><text class="white">确定</text></div></div>
-      <div v-if="popup.modal === 'resetFailed'" class="between"><div class="btn half" @click="dismiss"><text class="label">确定</text></div><div class="btn half danger" @click="retryReset"><text class="white">重试</text></div></div>
+      <div v-if="popup.modal === 'resetFailed'"><div class="between"><div class="btn half" @click="dismiss"><text class="label">返回恢复页</text></div><div class="btn half danger" @click="retryReset"><text class="white">重试未完成项</text></div></div><div class="btn" @click="openRecovery"><text class="label">诊断与数据修复</text></div></div>
       <div v-if="popup.modal === 'info' || (popup.modal === 'result' && checkState !== 'no')" class="btn primary" @click="dismiss"><text class="white">确定</text></div>
       </div>
     </div>

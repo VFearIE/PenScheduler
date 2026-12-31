@@ -38,7 +38,7 @@ const env={setTimeout,clearTimeout,setInterval,clearInterval,console,$dataDir:d.
 vm.runInNewContext(source+'\nthis.api={root,readings,readScreen,startup,startupText,setStartup,save,dataPath,nativeSafety}',env)
 const {root,readings,readScreen,startup,startupText,setStartup,save,dataPath}=env.api
 async function main(){
-  assert.equal(dataPath(),d);env.$dataDir='/unknown';assert.equal(dataPath(),'');env.$dataDir=d
+  assert.equal(dataPath(),d);env.$dataDir='/unknown';assert.equal(dataPath(),'');env.$workspace='/userdisk/secondary/miniapp/data/mini_app/pkg/8001910000000099/b';assert.equal(dataPath(),d);env.$workspace='/userdisk/secondary/miniapp/data/mini_app/pkg/other/b';assert.equal(dataPath(),'');delete env.$workspace;env.$dataDir=d
   for(const [name,value] of [['touch_gain_seen','1'],['touch_gain_mode','0'],['touch_gain_factor','4.7'],['touch-boot.sh','#!/bin/sh\nexit 0\n']]){assert(await save(d,name,value),name);assert.equal(read(fixture+d+'/'+name),value)}
   assert(!await save(d,'unexpected-control','1'));console.log('PASS actual save whitelist: read acknowledgement, disabled choice and factor persist without enabling native feature')
   assert.equal(readScreen('{}').w,936)

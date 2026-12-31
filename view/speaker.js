@@ -46,6 +46,35 @@ function speakerParse(raw){
     if(!['ready','blocked','interrupted'].includes(parts[0]))return {ok:false,error:'command'}
     return {ok:true,route:parts[0]}
 }
+// Read existing runtime state only. Lifecycle owns scheduling and invalidation.
+async function refreshSilentStatus(page){
+    const eligible=()=>page.ready&&page.dir&&page.visible&&!page.dead&&!page.busy&&!page.pendingFps&&
+        !page.resetBlocked&&!page.recoveryMode&&!page.recoveryReadOnly&&!page.startupScreen&&!page.modal
+    if(!eligible()||page._silentPolling||_speakerPending||Date.now()<(page._silentNextRead||0))return
+    page._silentNextRead=Date.now()+10000
+    page._silentPolling=true
+    const epoch=page.session,generation=page._pollGeneration||0,dir=page.dir,
+        read=page._silentRead=(page._silentRead||0)+1,version=page._silentVersion||0,silent=page.silent
+    const live=()=>eligible()&&page.session===epoch&&page.dir===dir&&
+        (page._pollGeneration||0)===generation&&page._silentRead===read&&
+        (page._silentVersion||0)===version&&page.silent===silent&&!_speakerPending
+    try{
+        let result
+        try{result=await speakerRun(dir,'status')}catch(_){result={ok:false,error:'command'}}
+        if(!live())return
+        page.silentAvailable=!!result.ok
+        page.silent=!!result.ok&&result.route==='blocked'
+        // Confirmation describes protection, not persisted intent or audibility.
+        page.silentRuntimeConfirmed=page.silent
+        page.silentCheckedAt=Date.now()
+        page.silentState=result.ok?(result.route==='blocked'?'已启用':result.route==='ready'?(page.silentRequested===true?'未生效':'已关闭'):'保护待恢复'):'状态未确认'
+        const observation=JSON.stringify([result.ok,result.route||'unavailable',result.error||'none'])
+        if(page._silentEvidenceObservation!==observation){
+            page._silentEvidenceObservation=observation
+            page.recordSilentEvidence('silent.observation',{enabled:page.silent,ok:!!result.ok,route:result.route||'unavailable',reason:result.error||'none'})
+        }
+    }finally{page._silentPolling=false}
+}
 async function speakerRun(dir,action){
     const m=speakerControl()
     if(!m||!dir||!['status','disable','restore'].includes(action))return {ok:false,error:'unsupported'}

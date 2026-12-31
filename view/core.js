@@ -56,11 +56,12 @@ async function sh(cmd) {
     } catch (_) { return '' }
 }
 function dataPath() {
-    let dir = typeof $dataDir !== 'undefined' && $dataDir ? String($dataDir) : ''
-    if (!dir && typeof $workspace !== 'undefined' && $workspace) dir = String($workspace).replace(/\/+$/, '').replace(/\/[ab]$/, '') + '/data'
-    if (!dir && typeof $appid !== 'undefined' && String($appid)==='8001910000000099') dir='/userdata/miniapp/data/mini_app/pkg/8001910000000099/data'
-    dir = dir.replace(/\/{2,}/g,'/').replace(/\/+$/, '')
-    return /^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/data$/.test(dir) ? dir : ''
+    const candidates=[]
+    if(typeof $dataDir!=='undefined'&&$dataDir)candidates.push(String($dataDir))
+    if(typeof $workspace!=='undefined'&&$workspace){const workspace=String($workspace).replace(/\/+/g,'/').replace(/\/+$/,'');if(/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/[ab]$/.test(workspace))candidates.push(workspace.replace(/\/[ab]$/,'')+'/data')}
+    if(!candidates.length&&typeof $appid!=='undefined'&&String($appid)==='8001910000000099')candidates.push('/userdata/miniapp/data/mini_app/pkg/8001910000000099/data')
+    for(const candidate of candidates){const dir=candidate.replace(/\/{2,}/g,'/').replace(/\/+$/,'');if(/^\/(?:userdisk|userdata)\/(?:secondary\/)?miniapp\/data\/mini_app\/pkg\/8001910000000099\/data$/.test(dir))return dir}
+    return ''
 }
 function quote(text) { return "'" + String(text).replace(/'/g, "'\\''") + "'" }
 async function save(dir, file, text) {

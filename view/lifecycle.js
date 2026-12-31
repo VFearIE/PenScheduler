@@ -1,6 +1,8 @@
         async startStartupReading(){
             if(this.dead||this._startupWorkPending)return false
             this._startupCancelled=false;this._initFailed=false;this.initError='';this.ready=false
+            this.recoveryMode=false;this.recoveryReadOnly=false;this._recoveryInitializing=true
+            this._recoveryEpoch=(this._recoveryEpoch||0)+1;this.recoveryBusy=false;this.recoveryIdentityReady=false
             this.beginStartupScreen()
             const token=this._startupToken=(this._startupToken||0)+1,due=Date.now()+20000,page=this
             const live=()=>!page.dead&&!page._startupCancelled&&page._startupToken===token&&Date.now()<due
@@ -13,7 +15,9 @@
             const guardedSh=async command=>{
                 if(!live())throw cancelled()
                 const seconds=Math.max(1,Math.ceil((due-Date.now())/1000))
-                const result=await Promise.race([originalSh('timeout -k 1 '+seconds+' sh -c '+quote(command)),stopped])
+                const work=Promise.resolve().then(()=>originalSh('timeout -k 1 '+seconds+' sh -c '+quote(command)))
+                const tracked=typeof startupTrackShell==='function'?startupTrackShell(page.dir,work,startupReadOnlyCommand(command)):work
+                const result=await Promise.race([tracked,stopped])
                 if(!live())throw cancelled()
                 return result
             }
@@ -36,7 +40,7 @@
                 },
                 set(target,key,value){if(!live())throw cancelled();target[key]=value;return true}
             })
-            const step=async fn=>{if(!live())throw cancelled();const value=await Promise.resolve().then(fn);if(!live())throw cancelled();return value}
+            const step=async fn=>{if(!live())throw cancelled();const value=await Promise.race([Promise.resolve().then(fn),stopped]);if(!live())throw cancelled();return value}
             this.show('wait','正在读取数据','正在确认设备和已保存的真实设置，请稍候…');this.stage='8%'
             this._startupWorkPending=true
             const pulse=this._startupPulse=()=>{
@@ -53,13 +57,15 @@
                 if(this._journal&&typeof this._journal.close==='function')this._journal.close()
                 this._journal=createJournal(originalSh,this.dir)
                 await step(()=>this._journal.start(APP_VERSION))
-                const raw=await step(()=>sh('cat /etc/miniapp/resources/cfg.json 2>/dev/null || cat /userdata/miniapp/resources/cfg.json 2>/dev/null'))
-                // readScreen deliberately has display fallbacks; those are not a
-                // successful settings read when the device returned no cfg.
-                const part=(String(raw).match(/"screen"\s*:\s*\{[^}]*\}/)||[''])[0]
-                const field=k=>Number((part.match(new RegExp('"'+k+'"\\s*:\\s*"?(\\d+)'))||[])[1])
-                if(!['width','height'].every(k=>Number.isInteger(field(k))&&field(k)>=200&&field(k)<=8192)||(/"fps_max"\s*:/.test(part)&&!SUPPORTED_LEVELS.includes(field('fps_max'))))throw Error('startup_invalid_screen')
-                const screen=readScreen(raw)
+                let raw='',screen=null
+                const candidates=['/etc/miniapp/resources/cfg.json','/userdata/miniapp/resources/cfg.json','/userdisk/miniapp/resources/cfg.json']
+                for(let index=0;index<candidates.length;index++){
+                    raw=await step(()=>sh(index===0?'cat /etc/miniapp/resources/cfg.json 2>/dev/null || cat /userdata/miniapp/resources/cfg.json 2>/dev/null':'head -c 16384 '+quote(candidates[index])+' 2>/dev/null'))
+                    const part=(String(raw).match(/"screen"\s*:\s*\{[^}]*\}/)||[''])[0]
+                    const field=k=>Number((part.match(new RegExp('"'+k+'"\\s*:\\s*"?(\\d+)'))||[])[1])
+                    if(['width','height'].every(k=>Number.isInteger(field(k))&&field(k)>=200&&field(k)<=8192)&&(!/"fps_max"\s*:/.test(part)||SUPPORTED_LEVELS.includes(field('fps_max')))){screen=readScreen(raw);break}
+                }
+                if(!screen)throw Error('startup_invalid_screen')
                 scope.sw=screen.w;scope.sh=screen.h;scope.fallback=screen.fps
                 const phys=String(await step(()=>sh('head -1 /sys/class/drm/card0-DSI-1/modes 2>/dev/null || for m in /sys/class/drm/card*-*/modes; do [ -s "$m" ] && head -1 "$m" && break; done'))).match(/(\d+)x(\d+)/)
                 const rotated=[90,270].includes(screen.direction)
@@ -82,7 +88,7 @@
             })()
             // A native status promise may finish after the UI deadline. Its scope
             // can no longer write state; its shell guard still rejects follow-ups.
-            const settled=work.finally(()=>{if(sh===guardedSh)sh=originalSh;page._startupWorkPending=false;page._settingsReading=null;page.polling=false})
+            const settled=work.finally(()=>{if(sh===guardedSh)sh=originalSh;page._startupWorkPending=false;page._recoveryInitializing=false;page._settingsReading=null;page.polling=false})
             try{
                 const mode=await Promise.race([settled,stopped])
                 if(!live())throw cancelled()
@@ -98,7 +104,7 @@
                         if(this.modal==='wait')this.dismiss()
                         if(pendingModelPrompt)this.show(pendingModelPrompt.type,pendingModelPrompt.title,pendingModelPrompt.message)
                         if(!this.dir)this.info('存储暂不可用','仅支持临时调节，请检查应用数据目录。')
-                        else if(this.resetBlocked)this.info('上次全部还原未完成','自动重新应用已暂停，请从全部还原继续。')
+                        else if(this.resetBlocked&&typeof this.enterRecovery==='function'){this.enterRecovery('上次全部还原未完成');this.recoveryDetails=typeof this.recoveryReportText==='function'?this.recoveryReportText(this.resetReport):'可在恢复页查看并重试未完成步骤。';this.inspectRecovery()}
                         else if(!MODES.some(m=>m.id===mode))this.chooseLayout()
                         this.resume();resolve(true)
                     })
@@ -107,7 +113,9 @@
                 if(!this.dead&&this._startupToken===token){
                     this.clearStartupScreenTimers();const finishEntry=this._startupEntryResolve;this._startupEntryResolve=null;if(finishEntry)finishEntry();this.startupScreen=false;this.startupPhase='failed';this._startupScreenFinish=null
                     this._startupCancelled=true;this._initFailed=true;this.ready=false;this.busy=''
-                    this.initError='数据读取异常。请关闭并重新启动APP后重试；读取成功后可从工具选择“全部还原”。未确认设置前已暂停调节。'
+                    this.initError='应用数据读取未完成，系统调节已暂停。可在恢复页查看原因、备份修复偏好或确认后全部还原，无需反复重启。'
+                    if(sh===guardedSh)sh=originalSh
+                    if(typeof this.enterRecovery==='function')this.enterRecovery(error&&error.startupReason==='timeout'?'读取超过20秒':String(error&&error.message||'读取异常').slice(0,80))
                     this.event('app.failure',{stage:'init',reason:error&&error.startupReason==='timeout'?'timeout':'exception'})
                     this.show('startupFailed','数据读取异常',this.initError)
                 }
@@ -115,19 +123,22 @@
             }finally{clearTimeout(timer);clearTimeout(this._startupProgressTimer);this._startupProgressTimer=null;this._startupPulse=null}
         },
         retryStartupReading(){
-            if(this.dead)return false
-            if(this._startupWorkPending){this.show('startupFailed','请重新启动APP','上次读取仍在结束，请关闭并重新启动APP。读取成功后可选择全部还原。');return false}
+            if(this.dead||this.recoveryBusy||this._resetRunning)return false
+            if(typeof recoveryMutationActive==='function'&&recoveryMutationActive(dataPath())){this.recoveryStage='偏好修复尚未结束，暂不并行读取设置。';return false}
+            if(this._startupWorkPending){if(typeof this.enterRecovery==='function'){this.enterRecovery('上一次读取仍在收束');this.recoveryDetails='迟到回调已隔离，恢复页仍可查看；旧操作结束前不会并行修改数据。';return false}this.show('startupFailed','请重新启动APP','上次读取仍在结束，请关闭并重新启动APP。读取成功后可选择全部还原。');return false}
             return this.startStartupReading()
         },
         openStartupReset(){
             if(this.dead)return
+        const recovery=typeof this.enterRecovery==='function'&&typeof this.inspectRecovery==='function'
+        if(recovery){this.enterRecovery(this.initError||'数据读取失败');return this.inspectRecovery()}
             if(this._initFailed||!this.ready){this.show('startupFailed','请先重新启动APP','当前设备与设置尚未确认，无法安全执行全部还原。请关闭并重新启动APP；读取成功后进入工具中的“全部还原”，阅读提示并等待10秒确认。');return false}
             this.dismiss();return this.askConfirm('reset')
         },
         async readSleep(){return readSleepState(this)},
         async updateSleep(next){return updateSleepState(this,next)},
         resume(){
-            if(!this.ready||this.dead||!this.visible)return
+            if(!this.ready||this.dead||!this.visible||this.recoveryMode||this.recoveryReadOnly)return
             this.clockNow=Math.floor(Date.now()/60000)*60000
             this.later('clock',()=>this.resume(),60000-Date.now()%60000)
             if(!this.autoChecked) this.later('auto',()=>{
@@ -148,6 +159,7 @@
                             this._sleepNextRead=Date.now()+10000;await refreshSleepStatus(this)
                         }
                     }
+                    if(live()&&typeof refreshSilentStatus==='function')await refreshSilentStatus(this)
                 }catch(_){this.event('app.failure',{stage:'poll',reason:'exception'})}
                 finally{
                     if(this._pollFlight===flight)this._pollFlight=null
@@ -155,7 +167,7 @@
                 }
             },2000)
         },
-        onShow(){if(!this.dead){const returning=!this.visible;this.visible=true;this._imeHidden=false;if(!this._uuid){this._imeOverlay=false;this._imeReturnUntil=0}if(returning){this._sleepNextRead=0;this.resumeStartupScreen()}this.event('app.show',{fps:this.fps,target:this.savedFps,persistent:this.persistent});if(this.modal==='assist'){this.ensureAssist();if(this._assist)this._assist.open()}this.resume()}},
+        onShow(){if(!this.dead){const returning=!this.visible;this.visible=true;this._imeHidden=false;if(!this._uuid){this._imeOverlay=false;this._imeReturnUntil=0}if(returning){this._sleepNextRead=0;this._silentNextRead=0;this.resumeStartupScreen()}this.event('app.show',{fps:this.fps,target:this.savedFps,persistent:this.persistent});if(this.modal==='assist'){this.ensureAssist();if(this._assist)this._assist.open()}this.resume()}},
         onHide(){
             this.pauseStartupScreen()
             const editing=['note','touchGainSettings'].includes(this.modal)&&!this.dead&&(this._imeOpening||this._uuid||this._imeOverlay||Date.now()<(this._imeReturnUntil||0))

@@ -1,16 +1,21 @@
 const RESET_OWNED_FILES=['touch_gain_mode','touch_gain_factor','touch.resume','touch-boot.sh','touch.pending','touch-boot.lock','pen_tip_mode','pen-tip-boot.sh','target_fps','extreme_mode','silent_mode','sleep_mode','sleep_key_verified','awake-boot.sh','gpu_session','hold.status','smooth.state','resume.pending','resume.ok','cfg.json','gpu.baseline','boot.sh','boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh','smooth.sh.disabled','smooth.disabled']
-async function resetStopHelpers(dir){
+async function resetStopHelpers(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
+    const failed=[]
     for(const name of ['boot','smooth']){
-        const text=await load(dir,name+'.sh')
-        if(text){
-            const known=name==='boot'?(text.includes('# HOLD108 PenScheduler ')&&text.includes("D='"+dir+"'"))||text.startsWith('#!/bin/sh\nF=$(cat '+dir+'/target_fps)'):text.includes('# GPU policy v109.')&&text.includes("D='"+dir+"'")
-            if(!known)return {ok:false,reason:'存在未识别的'+name+'脚本，已保留，请上传诊断'}
-        }
-        if(!await retireHelper(dir,name))return {ok:false,reason:name==='boot'?'保持助手未退出':'GPU 助手未退出'}
+        try{
+            const text=await load(dir,name+'.sh')
+            if(text){
+                const known=name==='boot'?(text.includes('# HOLD108 PenScheduler ')&&text.includes("D='"+dir+"'"))||text.startsWith('#!/bin/sh\nF=$(cat '+dir+'/target_fps)'):text.includes('# GPU policy v109.')&&text.includes("D='"+dir+"'")
+                if(!known){failed.push('存在未识别的'+name+'脚本，已保留，请上传诊断');continue}
+            }
+            if(!await resetRetireHelper(dir,name,scope))failed.push(name==='boot'?'保持助手未退出':'GPU 助手未退出')
+        }catch(_){failed.push(name+'助手停止未确认')}
     }
-    return {ok:true}
+    return {ok:!failed.length,reason:failed.join('；')}
 }
-async function resetGpuReceipt(dir){
+async function resetGpuReceipt(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
     // New helpers record the boot and write ownership before touching min_freq.
     const receipt=await load(dir,'gpu.baseline')
     if(!receipt){
@@ -59,32 +64,53 @@ if [ "$owned" != 0 ]; then
 fi
 echo RELEASED`).then(v=>v==='RELEASED'||v==='OLD_BOOT')
 }
-async function resetAwake(dir){
+async function resetAwake(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
     const selected=(await load(dir,'sleep_mode'))==='1'
     const present=await sh('if [ -f '+dir+'/assets/awake-helper ]; then echo PRESENT; else echo ABSENT; fi')
     if(present==='ABSENT'){
-        const residue=await sh('if [ -e '+dir+'/power/user.intent ] || [ -e '+dir+'/power/assist.lease ] || [ -e '+dir+'/power/service.status ]; then echo RESIDUE; else echo EMPTY; fi')
+        const residue=await sh('if [ -e '+dir+'/power/user.intent ] || [ -L '+dir+'/power/user.intent ] || [ -e '+dir+'/power/assist.lease ] || [ -L '+dir+'/power/assist.lease ] || [ -e '+dir+'/power/service.status ] || [ -L '+dir+'/power/service.status ] || [ -e '+dir+'/power/cleanup.receipt ] || [ -L '+dir+'/power/cleanup.receipt ]; then echo RESIDUE; else [ ! -L '+dir+'/power ] && [ ! -L '+dir+'/power/service.lock ] || exit 1; if [ -e '+dir+'/power/service.lock ]; then (exec 9<'+dir+'/power/service.lock; flock -n 9) || exit 1; fi; echo EMPTY; fi')
         if(!selected&&residue==='EMPTY')return true
+        if(!selected&&await sh(`cd ${quote(dir+'/power')} || exit 1
+[ ! -L ${quote(dir+'/power')} ] || exit 1
+for f in user.intent assist.lease service.status service.lock cleanup.receipt; do [ ! -L "$f" ] && [ ! -d "$f" ] || exit 1; done
+[ ! -e assist.lease ] && [ ! -e cleanup.receipt ] || exit 1
+if [ -e user.intent ]; then [ "$(cat user.intent)" = 0 ] || exit 1; fi
+[ -f service.status ] || exit 1
+exec 8<service.status || exit 1
+read -r signature boot pid start dev ino protected profile reason extra <&8 || exit 1
+[ "$signature" = PSAW113 ] && [ -z "$extra" ] || exit 1
+if read -r second <&8 || [ -n "$second" ]; then exit 1; fi
+case "$boot" in ????????-????-????-????-????????????) ;; *) exit 1;; esac
+case "$pid:$start:$dev:$ino:$protected:$profile" in *[!0-9:]*|:*|*:) exit 1;; esac
+[ -n "$reason" ] && [ "$boot" != "$(cat /proc/sys/kernel/random/boot_id)" ] || exit 1
+if [ -e service.lock ]; then (exec 9<service.lock; flock -n 9) || exit 1; fi
+echo OLD_BOOT`)==='OLD_BOOT')return true
         // A prior cleanup may have removed the executable before finalizing the marker.
         // Restore it from our installed slot and verify native reset; never delete residue blindly.
-        if(typeof prepareAwake!=='function'||!await prepareAwake(dir,true))return false
+        if(typeof prepareAwake!=='function'||!await scope.call(prepareAwake,dir,true))return false
     }else if(present!=='PRESENT')return false
-    const result=await awakeRun(dir,'reset')
+    const result=await scope.call(awakeRun,dir,'reset')
     if(!result.ok||result.user||result.assist||result.protected)return false
-    const state=await awakeRun(dir,'status')
+    const state=await scope.call(awakeRun,dir,'status')
     return state.ok&&!state.protected&&!state.user&&!state.assist&&state.reason!=='cleanup-pending'
 }
-async function resetHooks(dir){
+async function resetHooks(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
     const awakeScript=await load(dir,'awake-boot.sh')
-    if(awakeScript&&(!awakeScript.includes('# AWAKE113 PenScheduler persistent user selection;')||!awakeScript.includes(quote(dir))))return false
+    let ok=!awakeScript||(awakeScript.includes('# AWAKE113 PenScheduler persistent user selection;')&&awakeScript.includes(quote(dir)))
     for(const hook of HOOKS){
         const present=await sh('if [ -e '+quote(hook)+' ] || [ -L '+quote(hook)+' ]; then echo YES; else echo NO; fi')
         if(present==='NO')continue
-        if(present!=='YES'||!await editHook(hook,dir,false,true)||!await editHook(hook,dir,false,true,'awake')||!await editHook(hook,dir,false,true,'penTip')||!await editHook(hook,dir,false,true,'touchGain'))return false
+        if(present!=='YES'){ok=false;continue}
+        for(const kind of ['boot','awake','penTip','touchGain']){
+            try{if(!await scope.call(editHook,hook,dir,false,true,kind))ok=false}catch(_){ok=false}
+        }
     }
-    return true
+    return ok
 }
-async function resetAssistResidue(dir){
+async function resetAssistResidue(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
     return await sh(`d=${quote(dir+'/assist')}
 [ ! -L "$d" ] || exit 1
 if [ ! -d "$d" ]; then echo CLEAN; exit 0; fi
@@ -105,16 +131,19 @@ fi
 if [ -s "$d/power.lease" ]; then exit 1; fi
 echo CLEAN`)==='CLEAN'
 }
-async function resetInternalDebug(dir){
+async function resetInternalDebug(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
     const d=dir+'/internal-debug'
     const raw=await sh('D='+quote(d)+'; [ ! -L "$D" ] || exit 1; if [ ! -d "$D" ]; then echo ABSENT; exit;fi; [ ! -L "$D/internal-debug-device" ] || exit 1; if [ -x "$D/internal-debug-device" ]; then "$D/internal-debug-device" cancel "$D";elif [ ! -e "$D/controller.state" ];then echo ABSENT;fi')
     if(raw==='ABSENT')return true
     try{return JSON.parse(raw).state==='stopped'}catch(_){return false}
 }
-async function resetAssist(dir){
-    if(!await resetInternalDebug(dir))return false
+async function resetAssist(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
+    let internal=false
+    try{internal=await resetInternalDebug(dir,scope)}catch(_){}
     const exists=await sh('if [ -e '+dir+'/assist/psassist ]; then echo YES; else echo NO; fi')
-    if(exists==='NO')return await resetAssistResidue(dir)
+    if(exists==='NO'){const clean=await resetAssistResidue(dir,scope);return internal&&clean}
     if(exists!=='YES')return false
     const result=await sh(`cd ${dir}/assist || exit 1
 [ ! -L psassist ] && [ -f psassist ] && [ -x psassist ] && [ ! -L lock ] || exit 1
@@ -126,23 +155,33 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
     fi
     sleep 0.2
 done`)
-    return result==='ENDED'&&await resetAssistResidue(dir)
+    const clean=result==='ENDED'&&await resetAssistResidue(dir,scope)
+    return internal&&clean
 }
-async function resetAudio(dir){
+async function resetAudioResidueClear(scope=resetOperationScope()){
+    const {sh}=scope
+    return await sh('for f in /run/pen-speaker-control/previous /run/pen-speaker-control/route.sock /run/pen-speaker-control/enabled /run/pen-speaker-control/holder.pid /run/pen-speaker-control/watcher.pid; do [ ! -e "$f" ] && [ ! -L "$f" ] || exit 1; done; echo CLEAR')==='CLEAR'
+}
+async function resetAudio(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
     const pending=(await load(dir,'silent_mode'))==='1'
     const exists=await sh('if [ -f '+dir+'/assets/speaker-control.sh ]; then echo YES; else echo NO; fi')
-    if(exists==='NO')return !pending&&await sh('for f in /run/pen-speaker-control/previous /run/pen-speaker-control/route.sock /run/pen-speaker-control/enabled /run/pen-speaker-control/holder.pid /run/pen-speaker-control/watcher.pid; do [ ! -e "$f" ] && [ ! -L "$f" ] || exit 1; done; echo CLEAR').then(v=>v==='CLEAR')
-    if(exists!=='YES')return false
-    const status=await speakerRun(dir,'status')
+    if(exists==='NO'){
+        if(!pending&&await resetAudioResidueClear(scope))return true
+        // Normal speakerPrepare is intentionally blocked by the reset mutex.
+        // Only this serialized reset owner may reconstruct its missing helper.
+        if(typeof prepareSpeakerFiles!=='function'||!await scope.call(prepareSpeakerFiles,dir))return false
+    }else if(exists!=='YES')return false
+    const status=await scope.call(speakerRun,dir,'status')
     if(!status.ok&&status.error!=='unsupported')return false
+    if(!status.ok)return !pending&&await resetAudioResidueClear(scope)
     // Restore also cancels opt-in repair intent; status alone is not a cleanup receipt.
-    const restored=await speakerRun(dir,'restore')
+    const restored=await scope.call(speakerRun,dir,'restore')
     if(!restored.ok||restored.route!=='ready')return false
     return true
 }
-async function resetCleanup(dir){
-    if(!await resetPowerKey(dir))return false
-    if(!await resetPenTip(dir))return false
+async function resetCleanup(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
     for(const file of ['boot.sh.disabled','boot.sh.pre108','boot.sh.pre109','smooth.sh.disabled','smooth.disabled']){
         const text=await load(dir,file)
         if(!text)continue
@@ -156,79 +195,170 @@ for lock in hold.lock smooth.lock; do
     [ ! -L "$lock" ] || exit 1
     if [ -f "$lock" ]; then (exec 8<"$lock"; flock -n 8) || exit 1; fi
 done
-rm -f ${files} || exit 1
-[ ! -L assets ] || exit 1
+[ ! -L assets ] && [ ! -L assist ] || exit 1
 for f in assets/speaker-control.sh assets/speaker-route assets/awake-helper assets/power-key-check assets/pen-tip-guard; do
     [ ! -L "$f" ] && [ ! -d "$f" ] || exit 1
-    rm -f "$f" || exit 1
 done
-# Keep session history/diagnostics; remove the executable only after verified termination.
+# Keep session history/diagnostics; validate every candidate before deleting.
 if [ -d assist ]; then
-    [ ! -L assist ] || exit 1
     for f in assist/psassist assist/ca.pem assist/pid assist/control assist/renew.ack assist/transport.new assist/transport.status assist/awake-helper; do
         [ ! -L "$f" ] && [ ! -d "$f" ] || exit 1
-        rm -f "$f" || exit 1
     done
+fi
+rm -f ${files} || exit 1
+for f in assets/speaker-control.sh assets/speaker-route assets/awake-helper assets/power-key-check assets/pen-tip-guard; do rm -f "$f" || exit 1; done
+if [ -d assist ]; then
+    for f in assist/psassist assist/ca.pem assist/pid assist/control assist/renew.ack assist/transport.new assist/transport.status assist/awake-helper; do rm -f "$f" || exit 1; done
 fi
 echo CLEAN`)==='CLEAN'
 }
+const RESET_FEATURES={marker:['startup','touchGain','gpu','hooks','mount','assist','awake','audio','fps','powerKey','penTip'],prepare:['startup','touchGain','gpu','hooks','mount','assist','awake','audio','fps','powerKey','penTip'],touchGain:['touchGain'],helpers:['startup','gpu','mount','fps'],gpu:['gpu'],hooks:['startup'],mount:['mount'],assist:['assist'],awake:['awake'],audio:['audio'],fps:['fps'],powerKey:['powerKey'],penTip:['penTip'],cleanup:['resources'],finalize:['startup']}
+const _resetFlights=new Map()
+function resetReport(page,report){
+    report.pendingFeatures=Array.from(new Set(report.failed.concat(report.skipped).reduce((out,item)=>out.concat(RESET_FEATURES[item.key]||['resources']),[])))
+    page.resetReport=report;page.resetBlocked=!report.ok
+    page.resetStep=report.ok?'':report.step
+    if(!report.ok)page.persistNote='还原尚未完成：'+report.step+'，请保留APP；可从全部还原重试'
+    return report
+}
+function resetFailure(page,key,step,reason,pending=false){
+    return resetReport(page,{ok:false,step,done:[],failed:[{key,step,reason}],skipped:[],pendingFeatures:[],resumeFrom:key,...(pending?{pending:true}:{})})
+}
+// A deadline reports an unfinished operation, never cancellation or success.
+// Its mutex survives until the original promise settles; no following stage runs.
+async function resetObserve(promise,milliseconds){
+    const result=Promise.resolve(promise).then(value=>({value}),error=>({error}))
+    if(typeof setTimeout!=='function')return result
+    let timer
+    try{return await Promise.race([result,new Promise(resolve=>{timer=setTimeout(()=>resolve({pending:true}),milliseconds)})])}
+    finally{if(typeof clearTimeout==='function')clearTimeout(timer)}
+}
 async function completeReset(page){
     const dir=page.dir
-    if(typeof _awakeResetting==='undefined')return completeResetWork(page)
-    if(_awakeResetting.has(dir))return {ok:false,step:'还原正在进行',done:[]}
-    _awakeResetting.add(dir)
+    if(_resetFlights.has(dir)||(typeof _awakeResetting!=='undefined'&&_awakeResetting.has(dir))){
+        if(page.resetReport&&page.resetReport.pending){page.resetBlocked=true;return page.resetReport}
+        return resetFailure(page,'marker','还原操作尚未结束','仍有原生任务或准备任务在进行，结束前不会再次执行',true)
+    }
+    const flight={retain:false,closed:false}
+    _resetFlights.set(dir,flight)
+    if(typeof _awakeResetting!=='undefined')_awakeResetting.add(dir)
+    const release=()=>{
+        if(_resetFlights.get(dir)!==flight)return
+        _resetFlights.delete(dir)
+        if(typeof _awakeResetting!=='undefined')_awakeResetting.delete(dir)
+    }
     page.resetBlocked=true;page._sleepVersion=(page._sleepVersion||0)+1;page._silentRead=(page._silentRead||0)+1;page._penTipRead=(page._penTipRead||0)+1
     try{
-        const preparing=_awakePreparing.get(dir)
-        if(preparing)try{await preparing}catch(_){}
-        if(typeof _speakerPreparing!=='undefined'&&_speakerPreparing.has(dir))try{await _speakerPreparing.get(dir)}catch(_){}
-        if(typeof _penTipPreparing!=='undefined'&&_penTipPreparing.has(dir))try{await _penTipPreparing.get(dir)}catch(_){}
-        return await completeResetWork(page,true)
-    }finally{_awakeResetting.delete(dir)}
+        if(!dir)return resetFailure(page,'marker','存储目录不可用','尚未取得本应用的数据目录')
+        // Persist intent before waiting for a writer that might never return.
+        const marker=Promise.resolve().then(()=>save(dir,'reset.pending','1'))
+        const written=await resetObserve(marker,12000)
+        if(written.pending){flight.retain=true;marker.then(release,release);return resetFailure(page,'marker','写入停用标记尚未结束','存储任务仍在进行',true)}
+        if(written.error||!written.value)return resetFailure(page,'marker','无法写入停用标记','停用标记未确认，保留全部恢复凭据')
+        const preparing=[]
+        if(typeof _awakePreparing!=='undefined'&&_awakePreparing.has(dir))preparing.push(_awakePreparing.get(dir))
+        if(typeof _speakerPreparing!=='undefined'&&_speakerPreparing.has(dir))preparing.push(_speakerPreparing.get(dir))
+        if(typeof _penTipPreparing!=='undefined'&&_penTipPreparing.has(dir))preparing.push(_penTipPreparing.get(dir))
+        if(preparing.length){
+            const settled=Promise.all(preparing.map(p=>Promise.resolve(p).catch(()=>false)))
+            const waited=await resetObserve(settled,3000)
+            if(waited.pending){flight.retain=true;settled.then(release,release);return resetFailure(page,'prepare','等待原有辅助资源准备结束','准备任务仍在进行；未执行清理，可待其结束后重试',true)}
+        }
+        flight.release=release
+        return await completeResetWork(page,true,flight)
+    }finally{if(!flight.retain)release()}
 }
-async function completeResetWork(page,invalidated=false){
-    const dir=page.dir,done=[]
-    if(!dir)return {ok:false,step:'存储目录不可用',done}
-    page.resetBlocked=true
-    if(!invalidated){page._sleepVersion=(page._sleepVersion||0)+1;page._silentRead=(page._silentRead||0)+1;page._penTipRead=(page._penTipRead||0)+1}
-    if(!await save(dir,'reset.pending','1'))return {ok:false,step:'无法写入停用标记',done}
-    const step=async(name,fn)=>{page.resetStep=name;page.message='正在'+name+'…';page.stage=Math.min(92,8+done.length*11)+'%';let ok=false;try{ok=await fn()}catch(_){ok=false}if(ok)done.push(name);return ok}
-    if(typeof disableTouchGain==='function'&&!disableTouchGain())return {ok:false,step:'关闭滑动增强',done}
-    if(!await step('停止后台保持',async()=>{const r=await resetStopHelpers(dir);page._resetReason=r.reason;return r.ok}))return {ok:false,step:page._resetReason||page.resetStep,done}
-    if(!await step('核实 GPU 恢复',()=>resetGpuReceipt(dir)))return {ok:false,step:page.resetStep,done}
-    if(!await step('移除开机入口',()=>resetHooks(dir)))return {ok:false,step:page.resetStep,done}
-    if(!await step('解除配置挂载',()=>clearCfgMount(dir)))return {ok:false,step:page.resetStep,done}
-    if(!await step('结束开发者协助',()=>resetAssist(dir)))return {ok:false,step:page.resetStep,done}
-    if(!await step('解除系统保活',()=>resetAwake(dir)))return {ok:false,step:page.resetStep,done}
-    if(!await step('恢复扬声器状态',()=>resetAudio(dir)))return {ok:false,step:page.resetStep,done}
-    if(!await step('恢复系统帧率',async()=>{
-        const cls=modelClass(page),hasTarget=await load(dir,'target_fps')
-        if(!hasTarget&&nativeSafety().blocked)return true
-        // Old releases used the stock 30 FPS baseline; unknown native layouts are never probed.
-        if(nativeSafety().blocked)return !hasTarget
-        if(!['A','B','C'].includes(cls))return false
-        return setLevel(30,cls)
-    }))return {ok:false,step:page.resetStep,done}
-    if(!await step('清理本应用辅助资源',()=>resetCleanup(dir)))return {ok:false,step:page.resetStep,done}
-    if(!await sh('cd '+dir+' && [ ! -L reset.pending ] && rm -f reset.pending && echo DONE').then(x=>x==='DONE'))return {ok:false,step:'移除停用标记',done}
+async function resetTouchGain(dir,scope=resetOperationScope()){
+    if(typeof disableTouchGain!=='function'||disableTouchGain())return true
+    // A missing module is not evidence of a live hook. Accept only a process
+    // whose readable maps prove no touch library is loaded; otherwise retain it.
+    return await scope.call(sh,`p=$(pidof miniapp);case "$p" in ''|*[!0-9]*) exit 1;;esac
+[ -r /proc/$p/maps ] || exit 1
+awk '$0 ~ /libjsapi_touch_gain[^/ ]*\\.so/ {seen=1} END{if(seen)print "TOUCH_LOADED";else print "TOUCH_NOT_LOADED"}' /proc/$p/maps || exit 1`)==='TOUCH_NOT_LOADED'
+}
+async function completeResetWork(page,invalidated=false,flight){
+    // Keep the legacy callable entry serialized as well.
+    if(!flight)return completeReset(page)
+    const dir=page.dir,done=[],failed=[],skipped=[],states={}
+    const report={ok:false,step:'',done,failed,skipped,pendingFeatures:[]}
+    const step=async(key,name,fn,deps=[])=>{
+        const blocked=deps.filter(dep=>states[dep]!==true)
+        if(blocked.length){skipped.push({key,step:name,reason:'前置步骤未完成：'+blocked.join(',')});states[key]=false;return}
+        page.resetStep=name;page.message='正在'+name+'…';page.stage=Math.min(92,8+done.length*7)+'%'
+        // Scope is local: never replace the shared shell or its startup guard.
+        const scope=resetOperationScope()
+        const work=Promise.resolve().then(()=>fn(scope))
+        const result=await resetObserve(work,12000)
+        if(result.pending){
+            scope.close();flight.retain=true;flight.closed=true
+            work.then(flight.release,flight.release)
+            failed.push({key,step:name,reason:'操作尚未结束；保留互斥锁和恢复凭据，结束前不可再次还原'})
+            report.pending=true;states[key]=false;return
+        }
+        const value=result.value,ok=!result.error&&(value===true||(value&&value.ok===true))
+        states[key]=!!ok
+        if(ok)done.push(name)
+        else failed.push({key,step:name,reason:result.error?'操作异常，保留恢复凭据':value&&value.reason||'资源释放未确认，保留恢复凭据'})
+    }
+    const stages=[
+        ['touchGain','关闭滑动增强',s=>resetTouchGain(dir,s)],
+        ['helpers','停止后台保持',s=>resetStopHelpers(dir,s)],
+        ['gpu','核实 GPU 恢复',s=>resetGpuReceipt(dir,s),['helpers']],
+        ['hooks','移除开机入口',s=>resetHooks(dir,s)],
+        ['mount','解除配置挂载',s=>s.call(clearCfgMount,dir),['helpers']],
+        ['assist','结束开发者协助',s=>resetAssist(dir,s)],
+        ['awake','解除系统保活',s=>resetAwake(dir,s)],
+        ['audio','恢复扬声器状态',s=>resetAudio(dir,s)],
+        ['fps','恢复系统帧率',async s=>{
+            const hasTarget=await s.call(load,dir,'target_fps')
+            // No ready/native identity prerequisite for independent recovery.
+            // A pending target on an unverified board must retain its receipt.
+            const safety=nativeSafety(),cls=modelClass(page)
+            if(safety.blocked||safety.ready===false)return !hasTarget
+            if(!['A','B','C'].includes(cls))return !hasTarget
+            return s.call(setLevel,30,cls)
+        },['helpers','mount']],
+        ['powerKey','核实电源键检测已结束',s=>resetPowerKey(dir,s)],
+        ['penTip','关闭智能笔头',s=>resetPenTip(dir,s)]
+    ]
+    for(const stage of stages){
+        if(flight.closed){skipped.push({key:stage[0],step:stage[1],reason:'前一操作尚未结束，暂停后续写入'});continue}
+        await step(...stage)
+    }
+    const controls=stages.map(stage=>stage[0])
+    if(!flight.closed)await step('cleanup','清理本应用辅助资源',s=>resetCleanup(dir,s),controls)
+    else skipped.push({key:'cleanup',step:'清理本应用辅助资源',reason:'仍有操作在进行，保留所有基线与辅助资源'})
+    if(states.cleanup&&!flight.closed)await step('finalize','移除停用标记',s=>s.sh('cd '+quote(dir)+' && [ ! -L reset.pending ] && rm -f reset.pending && echo DONE').then(x=>x==='DONE'),['cleanup'])
+    else skipped.push({key:'finalize',step:'移除停用标记',reason:'尚未核实全部资源已释放，保留 reset.pending'})
+    if(failed.length||skipped.length){
+        const first=failed[0]||skipped[0];report.step=first.step;report.resumeFrom=first.key
+        return resetReport(page,report)
+    }
     page.sleepNativeStatus=null;page.sleepCompatibility=null;page._awakeCompatibilityChecked=false;page._sleepCompatibilityTransient=false
     page._awakeMigrationChecked=false;page._awakeBootUpdated=false;page._sleepNextRead=0;page._sleepNeedsRead=true
     page.sleepAvailable=false;page.penTipAvailable=false;page.silentAvailable=false
     page.touchGainEnabled=false;page.touchGainFactor=2.9;page.touchGainState='已关闭';page.resetBlocked=false;page.persistent=false;page.hasHook=false;page.extreme=false;page.sleepEnabled=false;page.sleepState='已关闭';page.penTipEnabled=false;page.penTipState='已关闭';page.silent=false;page.silentState='已关闭';page.fps=30;page.savedFps=0;page.appliedFps=30
     page.persistState='已关闭';page.persistNote='系统调整已解除，可安全停用或卸载APP'
-    return {ok:true,done}
+    report.ok=true;report.step='';return resetReport(page,report)
+}
+function resetOperationScope(){
+    let open=true
+    const call=async(fn,...args)=>{if(!open)throw Error('reset-pending');const value=await fn(...args);if(!open)throw Error('reset-pending');return value}
+    return {call,sh:command=>call(sh,command),load:(dir,file)=>call(load,dir,file),close:()=>{open=false}}
 }
 
-async function resetPenTip(dir){
+async function resetPenTip(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
     if(!dir)return false
     const exists=await sh('if [ -f '+quote(dir+'/assets/pen-tip-guard')+' ]; then echo PRESENT; else echo ABSENT; fi')
     if(exists==='ABSENT')return true
     if(exists!=='PRESENT')return false
-    const r=await penTipRun(dir,'disable')
+    const r=await scope.call(penTipRun,dir,'disable')
     return r.ok&&!r.enabled&&!r.protected
 }
 
-async function resetPowerKey(dir){
+async function resetPowerKey(dir,scope=resetOperationScope()){
+    const {sh,load}=scope
     if(!dir)return false
     // Retired in 1.1.5. A terminal receipt must not require its removed binary.
     return await sh(`cd ${quote(dir)} || exit 1
@@ -266,17 +396,44 @@ echo CLEAN`)==='CLEAN'
 }
 
 async function recoverPendingReset(page){
-    if(!page.dir||page._resetRunning)return false
+    if(!page.dir)return false
     const marker=await sh('if [ -e '+quote(page.dir+'/reset.pending')+' ] || [ -L '+quote(page.dir+'/reset.pending')+' ]; then echo RESET_PENDING; else echo RESET_CLEAR; fi')
-    if(marker!=='RESET_PENDING')return marker==='RESET_CLEAR'
-    page.resetBlocked=true
-    // One automatic resume per page lifetime. A real failure stays retryable via Reset.
-    if(page._resetRecoveryAttempted)return false
-    page._resetRecoveryAttempted=true;page._resetRunning=true
-    let result
-    try{result=await completeReset(page)}catch(_){result={ok:false,step:page.resetStep||'核验还原状态'}}
-    finally{page._resetRunning=false}
-    page.resetStep=result.ok?'':result.step
-    if(!result.ok)page.persistNote='还原尚未完成：'+result.step+'，可从全部还原重试'
-    return result.ok
+    if(marker==='RESET_CLEAR')return true
+    // Startup is read-only: opening the app must never restore audio, cancel
+    // sessions or repeat a previously authorized destructive action.
+    if(page.resetReport&&!page.resetReport.ok){page.resetBlocked=true;return false}
+    resetFailure(page,'marker',marker==='RESET_PENDING'?'上次全部还原尚未完成':'停用标记读取未确认',marker==='RESET_PENDING'?'已暂停自动重新应用；请阅读提示并明确确认全部还原后继续':'读取结果未知，保留所有恢复凭据')
+    return false
+}
+
+async function resetRetireHelper(dir,name,scope=resetOperationScope()){
+    const {sh,load}=scope
+    if(!dir||!['smooth','boot'].includes(name))return false
+    const lock=name==='boot'?'hold.lock':'smooth.lock'
+    const prior=await load(dir,name+'.sh.disabled')
+    if(prior){
+        const owned=name==='boot'?(prior.includes('# HOLD108 PenScheduler ')&&prior.includes("D='"+dir+"'"))||prior.startsWith('#!/bin/sh\nF=$(cat '+dir+'/target_fps)'):(prior.includes('GPU policy v109.')||prior.includes('# P5 compositor floor, independent of render settings. Own only our change.'))&&prior.includes("D='"+dir+"'")
+        if(!owned)return false
+    }
+    return await sh(`cd ${dir} || exit 1
+[ ! -L ${name}.sh ] && [ ! -L ${name}.sh.disabled ] && [ ! -L ${lock} ] && [ ! -d ${name}.sh.disabled ] || exit 1
+if [ -e ${name}.sh ]; then mv -f ${name}.sh ${name}.sh.disabled || exit 1; fi
+if [ -f ${lock} ]; then
+    exec 8<${lock} || exit 1
+    i=0; while ! flock -n 8; do i=$((i+1)); [ $i -lt 62 ] || exit 1; usleep 100000 2>/dev/null || sleep 0.1; done
+fi
+    # Older finite helpers have no lock and can have cached the old target.
+    # Refuse completion while an exact script argument remains alive; a later
+    # retry succeeds after the bounded old helper exits. Never signal a shell by name.
+    for proc in /proc/[0-9]*/cmdline; do
+        [ -r "$proc" ] || continue
+        args=$(tr '\\000' '\\n' < "$proc" 2>/dev/null) || { [ ! -e "$proc" ] && continue; exit 1; }
+        if printf '%s\\n' "$args" | {
+            IFS= read -r exe || exit 1
+            IFS= read -r script || exit 1
+            case "$exe" in sh|ash|bash|*/sh|*/ash|*/bash) ;; *) exit 1;; esac
+            [ "$script" = "$PWD/${name}.sh" ] || [ "$script" = "$PWD/${name}.sh.disabled" ]
+        }; then exit 1; fi
+    done
+echo OFF`)==='OFF'
 }

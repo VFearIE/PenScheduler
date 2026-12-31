@@ -34,7 +34,7 @@ export default {
     },
     data() {
         return {
-            dir:'', ready:false, initError:'', _initFailed:false, _startupCancelled:false, _startupToken:0, visible:true, dead:false, session:0, polling:false, clockNow:Math.floor(Date.now()/60000)*60000,
+            dir:'', ready:false, recoveryMode:false,recoveryBusy:false,recoveryStage:'',recoveryDetails:'',recoveryDataWritable:false,recoveryIdentityReady:false,recoveryReadOnly:false,repairConfirmed:false,resetReport:null, initError:'', _initFailed:false, _startupCancelled:false, _startupToken:0, visible:true, dead:false, session:0, polling:false, clockNow:Math.floor(Date.now()/60000)*60000,
             appVersion:APP_VERSION, release:RELEASE, aboutIcon:aboutIconImg,
             art:{
                 tools:typeof uiToolsImg==='undefined'?'':uiToolsImg,
@@ -64,7 +64,7 @@ export default {
             penTipEnabled:false,penTipState:'已关闭',penTipAvailable:false,penTipSeen:false,penTipInfoLeft:3,penTipOn:penTipOnImg,penTipOff:penTipOffImg,
             statusTouchOff:typeof statusTouchOffImg!=='undefined'?statusTouchOffImg:'',statusTouchOn:typeof statusTouchOnImg!=='undefined'?statusTouchOnImg:'',statusSpeakerOff:statusSpeakerOffImg,statusSpeakerOn:statusSpeakerOnImg,statusSleepOff:statusSleepOffImg,statusSleepOn:statusSleepOnImg,statusTipOff:statusTipOffImg,statusTipOn:statusTipOnImg,
             options:[LEVELS.slice(0,3),LEVELS.slice(3)], fps:30, fallback:30,
-            silent:false,silentSeen:false,silentAvailable:false,silentState:'读取中',silentInfoLeft:3,speakerMuted:speakerMutedImg,speakerOpen:speakerOpenImg,sleepSunOn:sleepSunOnImg,sleepSunOff:sleepSunOffImg,enhancementChevron:enhancementChevronImg,
+            silent:false,silentRequested:null,silentRuntimeConfirmed:false,silentCheckedAt:0,silentSeen:false,silentAvailable:false,silentState:'读取中',silentInfoLeft:3,speakerMuted:speakerMutedImg,speakerOpen:speakerOpenImg,sleepSunOn:sleepSunOnImg,sleepSunOff:sleepSunOffImg,enhancementChevron:enhancementChevronImg,
             pendingFps:0, selectedFps:0, pickRevision:0, appliedFps:0, savedFps:0, retired:'', hasHook:false,
             extreme:false,gpuMax:0,persistent:false, persistState:'读取中', persistNote:'点击开关更改启动设置',
             gpuMHz:'–',cores:[], battery:readings('').b, metrics:[{k:'temp',t:'温度',u:'℃'},{k:'voltage',t:'电压',u:'V'},{k:'current',t:'电流',u:'mA'}],
@@ -323,6 +323,7 @@ export default {
         }
     },
     methods:{
+        ...(typeof RECOVERY_METHODS==='undefined'?{}:RECOVERY_METHODS),
         alignRail(){
             const s=this.railEvents,old=this._railSample
             const continuing=old&&old.axis===s.axis
@@ -734,10 +735,12 @@ echo READY`
             this.dismiss();return this.doUploadLog()
         },
         info(title,body){this.show('info',title,body)},
-        available(){return !this.startupScreen && !this._resetRunning && this.ready && this.visible && !this.dead && !this.busy && !this.pendingFps && !this.modal},
+        available(){return !this.recoveryMode && !this.recoveryReadOnly && !this.startupScreen && !this._resetRunning && this.ready && this.visible && !this.dead && !this.busy && !this.pendingFps && !this.modal},
         async run(name,fn,allowedModal=''){
             const modalAllowed=name==='touchFactor'&&allowedModal==='touchGainSettings'&&this.modal===allowedModal&&!this._resetRunning&&this.ready&&this.visible&&!this.dead&&!this.busy&&!this.pendingFps
-            if(!this.available()&&!modalAllowed) return
+            const recoveryAllowed=this.recoveryMode&&name==='reset'&&!this._resetRunning&&this.visible&&!this.dead&&!this.busy&&!this.pendingFps&&!this.modal
+            if(this.recoveryReadOnly&&name!=='reset'){this.openRecovery();return false}
+            if(!this.available()&&!modalAllowed&&!recoveryAllowed) return
             const epoch=this.session
             this.busy=name;this.flash=name
             this.later('flash',()=>{this.flash=''},350)
@@ -1003,6 +1006,7 @@ echo READY`
             } finally {this.polling=false}
         },
         async readSettings(identity){
+            if(this.recoveryMode&&!this._recoveryInitializing){this.recoveryDetails='恢复模式下未执行常规设置恢复。请先修复读取，或从恢复页重试。';return false}
             if(this._settingsReading)return this._settingsReading
             const pending=(async()=>{
             const epoch=this.session,initial=!this.ready,busy=this.busy,token=identity&&identity.startupToken
@@ -1022,7 +1026,14 @@ echo READY`
             if(!live())return
             const resetMarker=await sh('if [ -e '+this.dir+'/reset.pending ] || [ -L '+this.dir+'/reset.pending ]; then echo RESET_PENDING; else echo RESET_CLEAR; fi')
             if(!live())return
-            this.resetBlocked=resetMarker!=='RESET_CLEAR'
+            this.resetBlocked=resetMarker!=='RESET_CLEAR';this._resetPendingVerified=resetMarker==='RESET_PENDING'
+            if(this.resetBlocked){
+                this.savedFps=0;this.persistent=false;this.hasHook=false;this.extreme=false
+                this.silentAvailable=false;this.sleepAvailable=false;this.penTipAvailable=false;this.touchGainAvailable=false
+                this.silentState=this.sleepState=this.penTipState=this.touchGainState='待核实还原'
+                this.persistState='待还原';this.persistNote='自动重新应用已暂停，可从恢复页查看和重试。'
+                return false
+            }
             if(!this.ready){
                 let mode=initialModel
                 if(this.autoClass==='D'){
@@ -1075,8 +1086,12 @@ echo READY`
             if(!live())return
             const seen=(await load(this.dir,'silent_seen'))==='1'
             if(!live())return
+            const selected=await load(this.dir,'silent_mode')
+            if(!live())return
+            this.silentRequested=selected==='1'?true:selected==='0'?false:null
             this.silentAvailable=!!result.ok
-            this.silentState=result.ok?(result.route==='blocked'?'已启用':result.route==='ready'?'已关闭':'状态异常'):(result.error==='unsupported'?'暂不支持':'读取失败')
+            this.silentRuntimeConfirmed=!!result.ok&&result.route==='blocked';this.silentCheckedAt=Date.now()
+            this.silentState=result.ok?(result.route==='blocked'?'已启用':result.route==='ready'?(this.silentRequested===true?'未生效':'已关闭'):'保护待恢复'):(result.error==='unsupported'?'暂不支持':'状态未确认')
             this.silent=result.ok&&result.route==='blocked'
             this.silentSeen=seen
             const observation=JSON.stringify([result.ok,result.route||'unavailable',result.error||'none'])
@@ -1108,6 +1123,7 @@ echo READY`
             await this.run('silent',async()=>{
                 if(!this.silentAvailable){await this.readSilent();if(!this.silentAvailable){this.adaptationUnsupported(this.silentState==='暂不支持'?'无声模式暂不支持':'无声状态未确认','设备声卡或控制接口尚未确认，请勿猜测开关状态。');return}}
                 const next=!this.silent
+                this._silentVersion=(this._silentVersion||0)+1;this._silentRead=(this._silentRead||0)+1
                 this.recordSilentEvidence('silent.attempt',{enabled:next})
                 if(!await speakerPrepare(this.dir)){this.recordSilentEvidence('silent.result',{enabled:next,ok:false,stage:'apply',route:'unavailable',reason:'prepare_failed'});this.info('无声模式不可用','无法准备控制资源。');return}
                 const result=await speakerRun(this.dir,next?'disable':'restore')
@@ -1117,7 +1133,7 @@ echo READY`
                 const saved=await save(this.dir,'silent_mode',next?'1':'0')
                 this.recordSilentEvidence('silent.result',{enabled:next,ok:!!saved,stage:'save',route:result.route,reason:saved?'none':'save_failed'})
                 if(!saved){await this.readSilent();this.info('无声模式未保存','本次扬声器状态已改变，但开机设置未写入。请刷新后重试。');return}
-                this.silent=next;this.silentState=next?'已启用':'已关闭'
+                this.silent=next;this.silentRequested=next;this.silentRuntimeConfirmed=next;this.silentCheckedAt=Date.now();this.silentState=next?'已启用':'已关闭'
                 this.event('setting.change',{setting:'silent_mode',before:!next,after:next,ok:true})
                 if(this.persistent){
                     const holdOk=await setStartup(this.dir,nativeSafety().blocked?next:true,this.fps,modelClass(this))
